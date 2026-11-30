@@ -40,7 +40,13 @@
         ]
       }
     },
-    "entrega_minima": 15
+    "entrega_minima": 15,
+    "area_entrega": {
+      "lat": -22.3789,
+      "lng": -54.5131,
+      "raio_km": 8,
+      "cidade": "Fátima do Sul"
+    }
   },
   "lojas": {
     "emporiogelado": {

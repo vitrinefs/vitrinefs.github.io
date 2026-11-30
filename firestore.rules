@@ -69,6 +69,18 @@ service cloud.firestore {
        || (resource.data.status == 'saiu' && request.resource.data.status == 'entregue'));
 
       allow update, delete: if admin();
+
+      // chat do pedido: só o cliente do pedido e a loja do pedido (e o admin) leem e escrevem
+      match /mensagens/{m} {
+        function ped() { return get(/databases/$(database)/documents/pedidos/$(id)).data; }
+        allow read: if logado() && (ped().cliente_uid == request.auth.uid || ped().loja_id == request.auth.uid || admin());
+        allow create: if logado()
+          && request.resource.data.texto is string && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 600
+          && ((request.resource.data.de == 'cliente' && ped().cliente_uid == request.auth.uid)
+           || (request.resource.data.de == 'loja' && ped().loja_id == request.auth.uid)
+           || (request.resource.data.de == 'admin' && admin()));
+        allow update, delete: if false;
+      }
     }
   }
 }

@@ -6,6 +6,8 @@
 <title>Vitrine</title>
 <meta name="description" content="Kits de bebida das adegas de Fátima do Sul. Pague por PIX e receba por motoboy.">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{--bg:#f6f4f1;--card:#fff;--card2:#f1eee9;--line:#e6e1da;--txt:#1d1b19;--mut:#77716a;--acc:#d9465f;--acc2:#f08a4b;--ok:#1f9d6b;--r:16px}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 Inter,-apple-system,Segoe UI,sans-serif}
@@ -102,6 +104,21 @@ input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px soli
 .etapas i{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--line)}.etapas div.ok i{background:var(--ok);border-color:var(--ok)}.etapas div.ok{color:#14643f;font-weight:600}
 .okmsg{background:#ecf8f2;border:1px solid #bfe6d5;color:#14643f;padding:10px 12px;border-radius:10px;font-size:14px}
 .loja .ent-card{margin-top:2px}
+.endbox{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px;background:#fcfbf9}
+.endbox h4{margin:0 0 8px;font-size:14px}#mapa{height:230px;border-radius:12px;border:1px solid var(--line);margin-top:10px;z-index:0}
+.gps{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;background:var(--txt);color:#fff;border:0;border-radius:10px;padding:11px;font:inherit;font-weight:700;cursor:pointer}
+.gps svg{width:18px;height:18px}.cols2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cols3{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.pinok{font-size:13px;margin-top:6px;color:#14643f}.pinok.no{color:#8c1d33}
+.chat{border:1px solid var(--line);border-radius:14px;margin-top:12px;background:#fff;overflow:hidden}
+.chat .ch{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--card2);font-weight:700;font-size:14px;cursor:pointer}
+.chat .msgs{max-height:260px;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#fbfaf8}
+.chat .m{max-width:82%;padding:7px 11px;border-radius:14px;font-size:14px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word}
+.chat .m small{display:block;font-size:10.5px;opacity:.6;margin-top:2px}
+.chat .eu{align-self:flex-end;background:var(--acc);color:#fff;border-bottom-right-radius:4px}
+.chat .ele{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+.chat .vazio{color:var(--mut);font-size:13px;text-align:center;padding:10px}
+.chat form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}.chat form input{flex:1;padding:9px 11px}.chat form button{padding:9px 14px;margin:0}
+.nlidas{background:var(--acc);color:#fff;border-radius:99px;font-size:11px;padding:1px 8px;margin-left:6px}
 </style>
 </head>
 <body>
@@ -131,7 +148,7 @@ input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px soli
 import { initFirebase, brl, esc, pixPayload, comprimir, statusPorHorario, statusDaLoja, STATUS } from './fb.js';
 const $ = s => document.querySelector(s);
 let D = { config: {}, lojas: {}, produtos: [] };   // preços SEMPRE em centavos
-let fb = null, atual = null, ultimoPedido = '', unsubPedido = null;
+let fb = null, atual = null, ultimoPedido = '', unsubPedido = null, unsubChat = null;
 
 // ---------- status de entrega ----------
 const statusDe = p => fb ? statusDaLoja(D.lojas[p.loja], D.config.entrega?.tempo_min) : statusPorHorario(D.config.entrega);
@@ -202,7 +219,7 @@ const sl = (() => {
 
 // ---------- produto / checkout ----------
 function fechar() { $('#modal').classList.remove('on'); document.body.style.overflow = ''; history.replaceState(null, '', ' ');
-  if (unsubPedido) { unsubPedido(); unsubPedido = null; } }
+  if (unsubPedido) { unsubPedido(); unsubPedido = null; } if (unsubChat) { unsubChat(); unsubChat = null; } }
 function abrirModal(html) { $('#mbox').innerHTML = `<button class="fechar" onclick="fechar()" aria-label="Fechar">&times;</button>` + html;
   $('#modal').classList.add('on'); document.body.style.overflow = 'hidden'; }
 function abrir(id) {
@@ -216,7 +233,13 @@ function abrir(id) {
   ${podeComprar ? `<form id="fcomp" onsubmit="return gerar(event)">
   <label>Quantidade</label><input type="number" id="qtd" min="1" max="20" value="1" oninput="tot()">
   <label>Seu nome</label><input id="nome" required maxlength="60">
-  <label>Endereço completo (rua, número, bairro)</label><textarea id="end" rows="2" required maxlength="300"></textarea>
+  <div class="endbox"><h4>Onde entregar?</h4>
+  <button type="button" class="gps" onclick="usarGPS()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>Usar minha localização</button>
+  <div id="mapa"></div><div class="pinok no" id="pinInfo">Toque no mapa ou arraste o pino até a sua casa.</div>
+  <div class="cols2"><div><label>CEP (opcional)</label><input id="cep" inputmode="numeric" maxlength="9" placeholder="79700-000" onblur="buscaCEP()"></div>
+  <div><label>Bairro</label><input id="bairro" required maxlength="60"></div></div>
+  <div class="cols3"><div><label>Rua</label><input id="rua" required maxlength="120"></div><div><label>Número</label><input id="num" required maxlength="10"></div></div>
+  <label>Ponto de referência / complemento</label><input id="ref" maxlength="120" placeholder="Ex: casa azul, portão preto, ao lado do mercado"></div>
   <label>Telefone / WhatsApp</label><input id="tel" required maxlength="20" placeholder="(67) 9....">
   ${p.maior18 ? `<p class="aviso" style="margin-top:12px">Bebida alcoólica: venda proibida para menores de 18 anos. O entregador confere documento com foto.</p>
   <label class="check"><input type="checkbox" id="m18" required> Tenho 18 anos ou mais e vou apresentar documento na entrega.</label>` : ''}
@@ -224,7 +247,7 @@ function abrir(id) {
   <tr class="tot"><td>Total</td><td id="r3" style="text-align:right"></td></tr></table>
   <button class="btn big" style="margin-top:14px" id="bEnviar">${fb ? 'Enviar pedido para a loja' : 'Gerar PIX'}</button></form>` : '<p class="erro">Loja fechada agora. Volte mais tarde.</p>'}
   <div id="pagar"></div></div></div>`);
-  if (podeComprar) tot();
+  if (podeComprar) { tot(); marcador = null; if (mapa) { mapa.remove(); mapa = null; } iniciaMapa(); }
   history.replaceState(null, '', '#p' + p.id);
 }
 function tot() {
@@ -243,10 +266,14 @@ async function gerar(e) {
   e.preventDefault();
   const p = atual, l = D.lojas[p.loja];
   const q = Math.max(1, Math.min(20, +$('#qtd').value || 1)), total = p.preco * q + p.entrega;
-  const nome = $('#nome').value.trim(), end = $('#end').value.trim(), tel = $('#tel').value.trim();
+  const nome = $('#nome').value.trim(), tel = $('#tel').value.trim();
+  const end = `${$('#rua').value.trim()}, ${$('#num').value.trim()} - ${$('#bairro').value.trim()}` + ($('#ref').value.trim() ? ` (${$('#ref').value.trim()})` : '');
+  if (!pino) { $('#pinInfo').className = 'pinok no'; $('#pinInfo').textContent = 'Marque no mapa onde entregar (ou use sua localização).'; $('#mapa').scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; }
+  if (foraDaArea(pino)) { $('#pinInfo').className = 'pinok no'; $('#pinInfo').textContent = 'Esse ponto está fora da área de entrega.'; return false; }
+  const mapaUrl = `https://www.google.com/maps/dir/?api=1&destination=${pino.lat.toFixed(6)},${pino.lng.toFixed(6)}`;
   if (!fb) {   // modo estático: PIX direto + chat/WhatsApp
     const ref = 'P' + Date.now().toString(36).toUpperCase();
-    const msg = `*Pedido ${ref}*\n${q}x ${p.titulo}\nLoja: ${l.nome}\nTotal: ${brl(total)} (entrega inclusa)\n\nNome: ${nome}\nEndereço: ${end}\nTelefone: ${tel}`
+    const msg = `*Pedido ${ref}*\n${q}x ${p.titulo}\nLoja: ${l.nome}\nTotal: ${brl(total)} (entrega inclusa)\n\nNome: ${nome}\nEndereço: ${end}\nMapa: ${mapaUrl}\nTelefone: ${tel}`
       + (p.maior18 ? '\nDeclaro ter 18+ e apresento documento na entrega.' : '') + '\nEntrega: ' + statusDe(p).curto + '\n\nSegue o comprovante do PIX:';
     ultimoPedido = msg.replace(/\*/g, '');
     const wa = D.config.whatsapp ? `https://wa.me/${D.config.whatsapp}?text=${encodeURIComponent(msg)}` : '';
@@ -262,7 +289,7 @@ async function gerar(e) {
   try {
     if (!fb.auth.currentUser) await fb.A.signInAnonymously(fb.auth);
     const ref = await fb.F.addDoc(fb.F.collection(fb.db, 'pedidos'), {
-      produto_id: p.id, produto_titulo: p.titulo, loja_id: p.loja, qtd: q, entrega: p.entrega, total, nome, endereco: end, telefone: tel,
+      produto_id: p.id, produto_titulo: p.titulo, loja_id: p.loja, qtd: q, entrega: p.entrega, total, nome, endereco: end, telefone: tel, lat: pino.lat, lng: pino.lng, mapa: mapaUrl,
       maior18: !!p.maior18, cliente_uid: fb.auth.currentUser.uid, status: 'novo', criado: fb.F.serverTimestamp() });
     const meus = JSON.parse(localStorage.getItem('meusPedidos') || '[]'); meus.unshift(ref.id); localStorage.setItem('meusPedidos', JSON.stringify(meus.slice(0, 30)));
     $('#meusPed').hidden = false;
@@ -274,7 +301,17 @@ async function gerar(e) {
 const ETAPAS = ['novo', 'aceito', 'pago', 'saiu', 'entregue'];
 function acompanhar(id) {
   if (unsubPedido) unsubPedido();
-  abrirModal(`<div class="pinfo" id="acomp"><p class="mut">Carregando pedido…</p></div>`);
+  if (unsubChat) unsubChat();
+  abrirModal(`<div class="pinfo"><div id="acomp"><p class="mut">Carregando pedido…</p></div>
+    <div class="chat"><div class="ch">Conversa com a loja</div><div class="msgs" id="msgs"><div class="vazio">Dúvida sobre o pedido? Fale com a loja aqui.</div></div>
+    <form onsubmit="return enviarMsg(event, '${id}')"><input id="txtMsg" maxlength="600" placeholder="Escreva uma mensagem…" autocomplete="off"><button>Enviar</button></form></div></div>`);
+  unsubChat = fb.F.onSnapshot(fb.F.collection(fb.db, 'pedidos', id, 'mensagens'), s => {
+    const ms = s.docs.map(d => d.data()).sort((a, b) => (a.criado?.seconds || 9e9) - (b.criado?.seconds || 9e9));
+    const box = $('#msgs'); if (!box) return;
+    box.innerHTML = ms.length ? ms.map(m => `<div class="m ${m.de === 'cliente' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${m.de === 'cliente' ? 'Você' : m.de === 'admin' ? 'Suporte' : 'Loja'} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('')
+      : '<div class="vazio">Dúvida sobre o pedido? Fale com a loja aqui.</div>';
+    box.scrollTop = box.scrollHeight;
+  });
   history.replaceState(null, '', '#pedido-' + id);
   unsubPedido = fb.F.onSnapshot(fb.F.doc(fb.db, 'pedidos', id), s => {
     if (!s.exists()) return $('#acomp').innerHTML = '<p class="erro">Pedido não encontrado.</p>';
@@ -304,6 +341,13 @@ async function enviarComp(id, inp) {
     await fb.F.updateDoc(fb.F.doc(fb.db, 'pedidos', id), { status: 'comprovante', comprovante: url, atualizado: fb.F.serverTimestamp() });
   } catch (e) { alert('Não foi possível enviar: ' + e.message); inp.disabled = false; }
 }
+async function enviarMsg(e, id) {
+  e.preventDefault(); const inp = $('#txtMsg'), texto = inp.value.trim(); if (!texto) return false;
+  inp.value = '';
+  await fb.F.addDoc(fb.F.collection(fb.db, 'pedidos', id, 'mensagens'), { de: 'cliente', texto: texto.slice(0, 600), criado: fb.F.serverTimestamp() })
+    .catch(er => { inp.value = texto; alert('Não foi possível enviar: ' + er.message); });
+  return false;
+}
 function cancelarPedido(id) { if (confirm('Cancelar este pedido?')) fb.F.updateDoc(fb.F.doc(fb.db, 'pedidos', id), { status: 'cancelado', atualizado: fb.F.serverTimestamp() }).catch(e => alert(e.message)); }
 async function meusPedidos(e) {
   e?.preventDefault();
@@ -314,6 +358,61 @@ async function meusPedidos(e) {
   abrirModal(`<div class="pinfo"><h2>Meus pedidos</h2>${docs.filter(d => d?.exists()).map(d => { const p = d.data();
     return `<div class="loja" style="margin-bottom:8px;cursor:pointer" onclick="acompanhar('${d.id}')"><div style="flex:1"><b>${p.qtd}× ${esc(p.produto_titulo)}</b>
     <span class="mut small">${brl(p.total)} · ${STATUS[p.status]}</span></div><span>&rsaquo;</span></div>`; }).join('')}</div>`);
+}
+
+// ---------- endereço no mapa (OpenStreetMap + ViaCEP, grátis) ----------
+let mapa = null, marcador = null, pino = null, tGeo = null;
+const area = () => D.config.area_entrega || { lat: -22.3789, lng: -54.5131, raio_km: 8, cidade: 'Fátima do Sul' };
+function distKm(a, b) { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+const foraDaArea = pt => distKm(area(), pt) > area().raio_km;
+function iniciaMapa() {
+  pino = null; if (!window.L || !$('#mapa')) return;
+  const a = area();
+  mapa = L.map('mapa', { zoomControl: true, attributionControl: true }).setView([a.lat, a.lng], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  L.circle([a.lat, a.lng], { radius: a.raio_km * 1000, color: '#d9465f', weight: 1, fillOpacity: .04 }).addTo(mapa);
+  mapa.on('click', e => marcar(e.latlng, true));
+  setTimeout(() => mapa.invalidateSize(), 250);
+}
+function marcar(ll, endereco) {
+  pino = { lat: ll.lat, lng: ll.lng };
+  if (!marcador) { marcador = L.marker(ll, { draggable: true }).addTo(mapa); marcador.on('dragend', () => marcar(marcador.getLatLng(), true)); }
+  else marcador.setLatLng(ll);
+  const fora = foraDaArea(pino);
+  $('#pinInfo').className = 'pinok' + (fora ? ' no' : '');
+  $('#pinInfo').textContent = fora ? `Fora da área de entrega (até ${area().raio_km} km do centro de ${area().cidade}).` : 'Local marcado. Confira rua e número abaixo.';
+  if (endereco) { clearTimeout(tGeo); tGeo = setTimeout(() => reverso(pino), 600); }
+}
+async function reverso(pt) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pt.lat}&lon=${pt.lng}&accept-language=pt-BR&zoom=18`).then(x => x.json());
+    const a = r.address || {};
+    if (a.road) $('#rua').value = a.road;
+    if (a.house_number && !$('#num').value) $('#num').value = a.house_number;
+    const b = a.suburb || a.neighbourhood || a.quarter || a.city_district; if (b) $('#bairro').value = b;
+    if (a.postcode && !$('#cep').value) $('#cep').value = a.postcode;
+  } catch (e) { /* sem internet pro geocoder: cliente digita */ }
+}
+function usarGPS() {
+  if (!navigator.geolocation) return alert('Seu aparelho não permite pegar a localização. Marque no mapa.');
+  $('#pinInfo').className = 'pinok'; $('#pinInfo').textContent = 'Pegando sua localização…';
+  navigator.geolocation.getCurrentPosition(p => { const ll = L.latLng(p.coords.latitude, p.coords.longitude); mapa.setView(ll, 17); marcar(ll, true); },
+    () => { $('#pinInfo').className = 'pinok no'; $('#pinInfo').textContent = 'Não deu pra pegar a localização. Toque no mapa onde é sua casa.'; },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
+async function buscaCEP() {
+  const cep = $('#cep').value.replace(/\D/g, ''); if (cep.length !== 8) return;
+  try {
+    const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`).then(x => x.json()); if (r.erro) return;
+    if (r.logradouro) $('#rua').value = r.logradouro; if (r.bairro) $('#bairro').value = r.bairro;
+    if (!pino) {   // centraliza o mapa na rua do CEP pra facilitar marcar
+      const q = encodeURIComponent(`${r.logradouro || ''}, ${r.localidade}, ${r.uf}, Brasil`);
+      const g = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${q}`).then(x => x.json());
+      if (g[0]) mapa.setView([+g[0].lat, +g[0].lon], 17);
+    }
+    $('#num').focus();
+  } catch (e) {}
 }
 
 // ---------- chat (tawk.to) ----------
@@ -328,7 +427,7 @@ function chatPedido() {
   alert('Os dados do pedido foram copiados. No chat, cole a mensagem e anexe o comprovante (clipe).');
 }
 
-Object.assign(window, { abrir, fechar, tot, gerar, renderGrid, sl, chatPedido, acompanhar, enviarComp, cancelarPedido });
+Object.assign(window, { abrir, fechar, tot, gerar, renderGrid, sl, chatPedido, acompanhar, enviarComp, cancelarPedido, usarGPS, buscaCEP, enviarMsg });
 
 // ---------- init ----------
 function aplicaConfig() {
