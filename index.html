@@ -312,7 +312,7 @@ function acompanhar(id) {
   unsubChat = fb.F.onSnapshot(fb.F.collection(fb.db, 'pedidos', id, 'mensagens'), s => {
     const ms = s.docs.map(d => d.data()).sort((a, b) => (a.criado?.seconds || 9e9) - (b.criado?.seconds || 9e9));
     const box = $('#msgs'); if (!box) return;
-    box.innerHTML = ms.length ? ms.map(m => `<div class="m ${m.de === 'cliente' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${m.de === 'cliente' ? 'Você' : m.de === 'admin' ? 'Suporte' : m.de === 'entregador' ? 'Entregador' : 'Loja'} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('')
+    box.innerHTML = ms.length ? ms.map(m => `<div class="m ${m.de === 'cliente' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${m.de === 'cliente' ? 'Você' : m.de === 'admin' ? 'Atendimento' : m.de === 'entregador' ? 'Entregador' : 'Loja'} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('')
       : '<div class="vazio">Dúvida sobre o pedido? Fale com a loja aqui.</div>';
     box.scrollTop = box.scrollHeight;
   });

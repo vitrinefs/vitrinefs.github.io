@@ -1,67 +1,171 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin</title><meta name="robots" content="noindex"><link rel="stylesheet" href="painel.css"></head>
+<title>Central · Admin</title><meta name="robots" content="noindex"><link rel="stylesheet" href="painel.css"></head>
 <body>
-<header><div class="hw"><a class="logo" href="./">Vitrine</a><span class="small" style="color:#bdb6ad">administração</span><span class="sp"></span>
+<header><div class="hw"><a class="logo" href="./">Vitrine</a><span class="small" style="color:#bdb6ad">central do admin</span><span class="sp"></span>
 <span id="quem" class="small" style="color:#bdb6ad"></span><a href="#" class="l" id="sair" hidden>Sair</a></div></header>
 <main id="app"><div class="box mut">Carregando…</div></main>
 <script type="module">
 import { initFirebase, brl, esc, STATUS } from './fb.js';
 const $ = s => document.querySelector(s), app = $('#app');
 const fb = await initFirebase();
-if (!fb) { app.innerHTML = '<div class="box aviso">Firebase ainda não configurado.</div>'; throw 0; }
+if (!fb) { app.innerHTML = '<div class="box aviso">Firebase não configurado.</div>'; throw 0; }
 const { auth, db, A, F } = fb;
-let lojas = [], pedidos = [], entregadores = [], aba = 'lojas', unsub = [];
+let lojas = [], pedidos = [], entregadores = [], aba = 'central', unsub = [], primeira = true;
+const vistos = new Set(), contatos = {}, buscando = new Set(), msgs = {}, unsubMsg = {}, chatAberto = new Set(), msgVistas = new Set();
+const lido = JSON.parse(localStorage.getItem('admLido') || '{}');
+const ATIVOS = ['novo', 'aceito', 'comprovante', 'pago', 'saiu'];
 $('#sair').onclick = e => { e.preventDefault(); A.signOut(auth); };
+
+let ctx = null; document.addEventListener('click', () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); }, { once: true });
+function bip(f = 880) { if (!ctx) return; [0, .25, .5].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(.25, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .2); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .2); }); }
 
 A.onAuthStateChanged(auth, async u => {
   unsub.forEach(f => f()); unsub = [];
   if (!u || u.isAnonymous) { $('#sair').hidden = true; return login(); }
   $('#quem').textContent = u.email; $('#sair').hidden = false;
   const ad = await F.getDoc(F.doc(db, 'admins', u.uid)).catch(() => null);
-  if (!ad?.exists()) return app.innerHTML = `<div class="box" style="max-width:520px;margin:20px auto"><h2>Sem permissão de admin</h2>
-    <p class="mut small">Pra virar admin, no Console do Firebase → Firestore, crie a coleção <b>admins</b> com um documento de ID:</p><p class="copia" style="font-family:monospace;background:#f1eee9;padding:10px;border-radius:8px">${esc(u.uid)}</p></div>`;
+  if (!ad?.exists()) return app.innerHTML = `<div class="box" style="max-width:520px;margin:20px auto"><h2>Sem permissão de admin</h2><p class="mut small">ID desta conta: ${esc(u.uid)}</p></div>`;
   unsub.push(F.onSnapshot(F.collection(db, 'lojas'), s => { lojas = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }));
   unsub.push(F.onSnapshot(F.collection(db, 'entregadores'), s => { entregadores = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }));
   unsub.push(F.onSnapshot(F.collection(db, 'pedidos'), s => {
-    pedidos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.criado?.seconds || 9e9) - (a.criado?.seconds || 9e9)); render(); }));
+    pedidos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.criado?.seconds || 9e9) - (a.criado?.seconds || 9e9));
+    const novos = pedidos.filter(p => p.status === 'novo' && !vistos.has(p.id));
+    if (novos.length && !primeira) { bip(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+    novos.forEach(p => vistos.add(p.id)); primeira = false;
+    ouvirChats(); render();
+  }));
 });
 function login(err = '') {
-  app.innerHTML = `<div class="box" style="max-width:400px;margin:30px auto"><h2>Admin</h2>${err ? `<p class="erro">${esc(err)}</p>` : ''}
-  <label>E-mail</label><input id="em" type="email"><label>Senha</label><input id="se" type="password"><button id="ok" style="margin-top:12px">Entrar</button></div>`;
-  $('#ok').onclick = () => A.signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#se').value).catch(e => login('E-mail ou senha incorretos.'));
+  app.innerHTML = `<div class="box" style="max-width:400px;margin:30px auto"><h2>Central do admin</h2>${err ? `<p class="erro">${esc(err)}</p>` : ''}
+  <label>E-mail</label><input id="em" type="email"><label>Senha</label><input id="se" type="password"><button id="ok" style="margin-top:12px">Entrar</button>
+  <p class="small mut" style="margin-top:10px"><a href="#" id="esq">Esqueci a senha</a></p></div>`;
+  $('#ok').onclick = () => A.signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#se').value).catch(() => login('E-mail ou senha incorretos.'));
+  $('#esq').onclick = e => { e.preventDefault(); A.sendPasswordResetEmail(auth, $('#em').value.trim()).then(() => alert('Link enviado pro e-mail.')).catch(er => login(er.message)); };
+}
+
+// ---------- contato privado e chat ----------
+async function contato(id) {
+  if (contatos[id] || buscando.has(id)) return; buscando.add(id);
+  const d = await F.getDoc(F.doc(db, 'pedidos', id, 'privado', 'contato')).catch(() => null);
+  contatos[id] = d?.exists() ? d.data() : { nome: '', telefone: '' };
+  const el = document.querySelector(`[data-contato="${id}"]`); if (el) el.innerHTML = htmlContato(id);
+}
+const htmlContato = id => { const c = contatos[id]; if (!c) return 'carregando contato…';
+  const tel = (c.telefone || '').replace(/\D/g, ''); return `${esc(c.nome)} · ${tel ? `<a href="tel:${tel}">${esc(c.telefone)}</a>` : 'sem telefone'}`; };
+const naoLidas = id => (msgs[id] || []).filter(m => m.de === 'cliente' && (m.criado?.seconds || 0) > (lido[id] || 0)).length;
+function marcaLido(id) { const u = (msgs[id] || []).at(-1); if (u?.criado) { lido[id] = u.criado.seconds; localStorage.setItem('admLido', JSON.stringify(lido)); } }
+function ouvirChats() {
+  for (const p of pedidos.filter(p => ATIVOS.includes(p.status))) if (!unsubMsg[p.id]) {
+    let ini = true;
+    unsubMsg[p.id] = F.onSnapshot(F.collection(db, 'pedidos', p.id, 'mensagens'), s => {
+      msgs[p.id] = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.criado?.seconds || 9e9) - (b.criado?.seconds || 9e9));
+      const novas = s.docChanges().filter(c => c.type === 'added' && c.doc.data().de === 'cliente' && !msgVistas.has(c.doc.id));
+      s.docs.forEach(d => msgVistas.add(d.id));
+      if (!ini && novas.length && !chatAberto.has(p.id)) bip(660);
+      ini = false; if (chatAberto.has(p.id)) marcaLido(p.id);
+      renderChat(p.id); atualizaTitulo();
+    });
+  }
+}
+const QUEM = { cliente: 'Cliente', loja: 'Loja', admin: 'Você', entregador: 'Entregador' };
+function htmlChat(id) {
+  const ms = msgs[id] || [], n = naoLidas(id), ab = chatAberto.has(id);
+  return `<div class="ch" data-tchat="${id}">Conversa com o cliente ${n ? `<span class="nlidas">${n} nova${n > 1 ? 's' : ''}</span>` : ms.length ? `<span class="small mut">(${ms.length})</span>` : ''}<span>${ab ? '▲' : '▼'}</span></div>
+  ${ab ? `<div class="msgs">${ms.map(m => `<div class="m ${m.de === 'admin' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${QUEM[m.de] || m.de} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('') || '<div class="vazio">Sem mensagens.</div>'}</div>
+  <form data-fchat="${id}"><input maxlength="600" placeholder="Responder o cliente…" autocomplete="off"><button>Enviar</button></form>` : ''}`;
+}
+function renderChat(id) {
+  const el = document.querySelector(`[data-chatbox="${id}"]`); if (!el) return;
+  const foco = document.activeElement?.closest?.(`[data-fchat="${id}"]`), rasc = el.querySelector('input')?.value || '';
+  el.innerHTML = htmlChat(id); ligaChat(el);
+  const i = el.querySelector('input'); if (i) { i.value = rasc; if (foco) i.focus(); }
+  const b = el.querySelector('.msgs'); if (b) b.scrollTop = b.scrollHeight;
+}
+function ligaChat(root) {
+  root.querySelectorAll('[data-tchat]').forEach(h => h.onclick = () => { const id = h.dataset.tchat; chatAberto.has(id) ? chatAberto.delete(id) : (chatAberto.add(id), marcaLido(id)); renderChat(id); atualizaTitulo(); });
+  root.querySelectorAll('[data-fchat]').forEach(f => f.onsubmit = async e => { e.preventDefault(); const i = f.querySelector('input'), t = i.value.trim(); if (!t) return; i.value = '';
+    await F.addDoc(F.collection(db, 'pedidos', f.dataset.fchat, 'mensagens'), { de: 'admin', texto: t.slice(0, 600), criado: F.serverTimestamp() }).catch(er => { i.value = t; alert(er.message); }); });
+}
+function atualizaTitulo() {
+  const n = pedidos.filter(p => p.status === 'novo').length, m = pedidos.reduce((a, p) => a + naoLidas(p.id), 0);
+  document.title = (n || m) ? `(${n + m}) Central · Admin` : 'Central · Admin';
+}
+
+// ---------- ações ----------
+async function acao(id, novo) {
+  const p = pedidos.find(x => x.id === id), dados = { status: novo, atualizado: F.serverTimestamp() };
+  if (novo === 'recusado' || novo === 'cancelado') { const m = prompt('Motivo (o cliente vê):', novo === 'recusado' ? 'Sem estoque no momento' : 'Cancelado pelo atendimento'); if (m === null) return; dados.motivo = m.slice(0, 140); }
+  if (novo === 'pago') dados.pago_em = F.serverTimestamp();
+  if (novo === 'saiu') {
+    const ok = entregadores.filter(e => e.aprovado).sort((a, b) => (b.loja_id === p.loja_id) - (a.loja_id === p.loja_id) || b.online - a.online);
+    const lista = ok.map((e, i) => `${i + 1} - ${e.apelido}${e.online ? ' (online)' : ''}${e.loja_id !== p.loja_id ? ' · outra loja' : ''}`).join('\n');
+    const r = prompt(`Quem vai levar?\n${lista}${lista ? '\n' : ''}0 - Outro (digitar apelido)`, ok.length ? 1 : 0);
+    if (r === null) return;
+    const e = ok[+r - 1];
+    if (e) { dados.entregador = e.apelido; dados.entregador_uid = e.id; }
+    else { const n = prompt('Apelido de quem vai levar (o cliente vê só isso):', ''); if (n === null) return; dados.entregador = (n || 'Entregador').slice(0, 20); dados.entregador_uid = null; }
+    dados.saiu_em = F.serverTimestamp();
+  }
+  if (novo === 'entregue') { if (p.maior18 && !confirm('Confirmado que o documento foi conferido (18+)?')) return; dados.entregue_em = F.serverTimestamp(); }
+  await F.updateDoc(F.doc(db, 'pedidos', id), dados).catch(e => alert(e.message));
+}
+
+// ---------- telas ----------
+function cardPedido(p) {
+  contato(p.id);
+  const loja = lojas.find(l => l.id === p.loja_id);
+  const btn = (a, t, cls = '') => `<button class="sm ${cls}" data-id="${p.id}" data-acao="${a}">${t}</button>`;
+  const acoes = { novo: btn('aceito', 'Aceitar pedido', 'ok') + btn('recusado', 'Recusar', 'sec'),
+    aceito: '<span class="small mut">Esperando o cliente pagar…</span>' + btn('pago', 'Recebi o PIX', 'ok') + btn('cancelado', 'Cancelar', 'sec'),
+    comprovante: btn('pago', 'Conferi, recebi o PIX', 'ok') + btn('recusado', 'PIX não caiu', 'sec'),
+    pago: btn('saiu', 'Saiu pra entrega', 'dark') + btn('cancelado', 'Cancelar', 'sec'), saiu: btn('entregue', 'Entregue', 'ok') }[p.status] || '';
+  const min = p.criado?.seconds ? Math.round((Date.now() / 1000 - p.criado.seconds) / 60) : 0;
+  return `<div class="ped ${p.status === 'novo' ? 'novo' : ''}"><div class="row" style="justify-content:space-between"><h3>${p.qtd}× ${esc(p.produto_titulo)}</h3>
+  <span class="st ${p.status}">${STATUS[p.status]}</span></div>
+  <p class="small" style="margin:6px 0"><b>${brl(p.total)}</b> (entrega ${brl(p.entrega)}) · ${esc(loja?.nome || '')} · há ${min} min<br>
+  <span data-contato="${p.id}">${htmlContato(p.id)}</span><br>${esc(p.endereco)}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener"><b>Abrir rota</b></a>` : ''}
+  ${p.maior18 ? '<br><b>18+ · conferir documento com foto na entrega</b>' : ''}${p.entregador ? `<br>Entregador: <b>${esc(p.entregador)}</b>` : ''}</p>
+  ${p.comprovante ? `<img class="comp" src="${p.comprovante}" alt="comprovante">` : ''}<div class="acoes">${acoes}</div>
+  <div class="chat" data-chatbox="${p.id}">${htmlChat(p.id)}</div></div>`;
 }
 function render() {
-  const pagos = pedidos.filter(p => ['pago', 'saiu', 'entregue'].includes(p.status));
-  const pend = lojas.filter(l => l.status === 'pendente');
-  app.innerHTML = `<h2>Administração</h2>
-  <div class="kpis"><div class="kpi"><span>Lojas ativas</span><b>${lojas.filter(l => l.status === 'aprovado').length}</b></div>
-  <div class="kpi"><span>Aguardando aprovação</span><b>${pend.length}</b></div><div class="kpi"><span>Pedidos pagos</span><b>${pagos.length}</b></div>
-  <div class="kpi"><span>Movimentado</span><b>${brl(pagos.reduce((a, p) => a + p.total, 0))}</b></div></div>
-  <div class="tabs">${[['lojas', `Lojas (${lojas.length})`], ['pedidos', `Pedidos (${pedidos.length})`], ['entregadores', `Entregadores (${entregadores.length})`]].map(([k, v]) => `<button data-aba="${k}" class="${aba === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-  <div id="c"></div>`;
+  if (!app.isConnected) return;
+  const ativos = pedidos.filter(p => ATIVOS.includes(p.status)), hoje = new Date().toDateString();
+  const pagos = pedidos.filter(p => ['pago', 'saiu', 'entregue'].includes(p.status)), pagosHoje = pagos.filter(p => p.criado?.toDate?.().toDateString() === hoje);
+  const pend = lojas.filter(l => l.status === 'pendente').length;
+  atualizaTitulo();
+  app.innerHTML = `<div class="kpis"><div class="kpi"><span>Novos</span><b>${pedidos.filter(p => p.status === 'novo').length}</b></div>
+  <div class="kpi"><span>Em andamento</span><b>${ativos.length}</b></div><div class="kpi"><span>Vendas hoje</span><b>${pagosHoje.length} · ${brl(pagosHoje.reduce((a, p) => a + p.total, 0))}</b></div>
+  <div class="kpi"><span>Total vendido</span><b>${brl(pagos.reduce((a, p) => a + p.total, 0))}</b></div></div>
+  <div class="tabs">${[['central', `Central (${ativos.length})`], ['historico', 'Histórico'], ['lojas', `Lojas${pend ? ` (${pend} pendente)` : ''}`], ['entregadores', `Entregadores (${entregadores.length})`]]
+    .map(([k, v]) => `<button data-aba="${k}" class="${aba === k ? 'on' : ''}">${v}</button>`).join('')}</div><div id="c"></div>`;
   app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
   const c = $('#c');
+  if (aba === 'central') c.innerHTML = ativos.map(cardPedido).join('') || '<div class="box mut">Nenhum pedido em andamento. Deixe esta tela aberta (e clique uma vez nela): pedido novo e mensagem de cliente tocam aviso.</div>';
+  if (aba === 'historico') c.innerHTML = `<div class="box"><table><tr><th>Quando</th><th>Loja</th><th>Pedido</th><th>Cliente</th><th>Entregador</th><th>Total</th><th>Status</th></tr>
+    ${pedidos.filter(p => !ATIVOS.includes(p.status)).map(p => `<tr><td class="small">${p.criado?.toDate?.().toLocaleString('pt-BR') || ''}</td><td>${esc(lojas.find(l => l.id === p.loja_id)?.nome || '')}</td>
+    <td>${p.qtd}× ${esc(p.produto_titulo)}</td><td>${esc(p.cliente_apelido || p.nome || '')}</td><td>${esc(p.entregador || '—')}</td><td>${brl(p.total)}</td>
+    <td><span class="st ${p.status}">${STATUS[p.status]}</span>${p.motivo ? `<br><span class="small mut">${esc(p.motivo)}</span>` : ''}</td></tr>`).join('') || '<tr><td class="mut">Nada ainda.</td></tr>'}</table></div>`;
   if (aba === 'lojas') c.innerHTML = lojas.sort((a, b) => (a.status === 'pendente' ? -1 : 1)).map(l => `<div class="ped"><div class="row" style="justify-content:space-between">
     <div class="row">${l.logo ? `<img src="${l.logo}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">` : ''}<div><h3>${esc(l.nome)}</h3>
-    <span class="small mut">${esc(l.cidade)} · resp.: ${esc(l.responsavel)} · ${esc(l.telefone || '')} · PIX ${esc(l.chave_pix)}</span></div></div>
-    <span class="st ${l.status}">${l.status}</span></div>
-    <p class="small mut">${l.aberta ? 'aberta' : 'fechada'} · entregador ${l.entregador_online ? 'online' : 'offline'} · ${pedidos.filter(p => p.loja_id === l.id).length} pedidos</p>
+    <span class="small mut">${esc(l.cidade)} · resp.: ${esc(l.responsavel)} · ${esc(l.telefone || '')} · PIX ${esc(l.chave_pix)}</span></div></div><span class="st ${l.status}">${l.status}</span></div>
+    ${l.status === 'aprovado' ? `<div class="sws" style="margin-top:10px"><div class="sw ${l.aberta ? 'on' : ''}" data-sw="${l.id}|aberta"><div><b>${l.aberta ? 'Aberta' : 'Fechada'}</b><span class="small mut">recebendo pedidos</span></div><span class="t"></span></div>
+    <div class="sw ${l.entregador_online ? 'on' : ''}" data-sw="${l.id}|entregador_online"><div><b>Entregador ${l.entregador_online ? 'online' : 'offline'}</b><span class="small mut">aparece nos produtos</span></div><span class="t"></span></div></div>` : ''}
     <div class="acoes">${l.status !== 'aprovado' ? `<button class="sm ok" data-l="${l.id}" data-s="aprovado">Aprovar</button>` : `<button class="sm sec" data-l="${l.id}" data-s="suspenso">Suspender</button>`}
     ${l.status === 'pendente' ? `<button class="sm sec" data-l="${l.id}" data-s="reprovado">Reprovar</button>` : ''}</div></div>`).join('') || '<div class="box mut">Nenhuma loja.</div>';
-  if (aba === 'pedidos') c.innerHTML = `<div class="box"><table><tr><th>Quando</th><th>Loja</th><th>Pedido</th><th>Cliente</th><th>Total</th><th>Status</th><th></th></tr>
-    ${pedidos.map(p => `<tr><td class="small">${p.criado?.toDate?.().toLocaleString('pt-BR') || ''}</td><td>${esc(lojas.find(l => l.id === p.loja_id)?.nome || '')}</td>
-    <td>${p.qtd}× ${esc(p.produto_titulo)}</td><td>${esc(p.cliente_apelido || p.nome || '')}${p.entregador ? `<br><span class="small mut">entregador: ${esc(p.entregador)}</span>` : ''}</td><td>${brl(p.total)}</td>
-    <td><span class="st ${p.status}">${STATUS[p.status]}</span></td><td>${!['entregue', 'cancelado', 'recusado'].includes(p.status) ? `<button class="sm sec" data-cancel="${p.id}">Cancelar</button>` : ''}</td></tr>`).join('')
-    || '<tr><td class="mut">Nenhum pedido.</td></tr>'}</table></div>`;
   if (aba === 'entregadores') c.innerHTML = `<div class="box"><table><tr><th>Apelido</th><th>Nome</th><th>Telefone</th><th>Loja</th><th>Status</th><th>Entregas</th></tr>
-    ${entregadores.map(e => `<tr><td><b>${esc(e.apelido)}</b></td><td>${esc(e.nome)}</td><td>${esc(e.telefone)}</td><td>${esc(lojas.find(l => l.id === e.loja_id)?.nome || (e.loja_pedida ? 'aguardando loja' : '—'))}</td>
+    ${entregadores.map(e => `<tr><td><b>${esc(e.apelido)}</b></td><td>${esc(e.nome)}</td><td>${esc(e.telefone)}</td><td>${esc(lojas.find(l => l.id === e.loja_id)?.nome || '—')}</td>
     <td>${e.aprovado ? (e.online ? 'online' : 'offline') : 'pendente'}</td><td>${pedidos.filter(p => p.entregador_uid === e.id && p.status === 'entregue').length}</td></tr>`).join('') || '<tr><td class="mut">Nenhum.</td></tr>'}</table></div>`;
-  c.querySelectorAll('[data-l]').forEach(b => b.onclick = () => {
-    const m = b.dataset.s === 'aprovado' ? null : prompt('Motivo:', ''); if (m === null && b.dataset.s !== 'aprovado') return;
-    F.updateDoc(F.doc(db, 'lojas', b.dataset.l), { status: b.dataset.s, motivo: m || '' }).catch(e => alert(e.message)); });
-  c.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => confirm('Cancelar pedido?') &&
-    F.updateDoc(F.doc(db, 'pedidos', b.dataset.cancel), { status: 'cancelado', atualizado: F.serverTimestamp() }));
+  c.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acao(b.dataset.id, b.dataset.acao));
+  c.querySelectorAll('.comp').forEach(im => im.onclick = () => window.open().document.write(`<img src="${im.src}" style="max-width:100%">`));
+  c.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { const m = b.dataset.s === 'aprovado' ? '' : prompt('Motivo:', ''); if (m === null) return;
+    F.updateDoc(F.doc(db, 'lojas', b.dataset.l), { status: b.dataset.s, motivo: m }).catch(e => alert(e.message)); });
+  c.querySelectorAll('[data-sw]').forEach(el => el.onclick = () => { const [id, campo] = el.dataset.sw.split('|'), l = lojas.find(x => x.id === id);
+    F.updateDoc(F.doc(db, 'lojas', id), { [campo]: !l[campo] }).catch(e => alert(e.message)); });
+  ligaChat(c);
 }
+setInterval(() => { if (aba === 'central' && !document.activeElement?.closest?.('form')) render(); }, 60000);
 </script>
 </body></html>
