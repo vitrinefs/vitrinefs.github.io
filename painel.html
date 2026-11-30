@@ -148,7 +148,7 @@ function renderProdutos(c) {
 const formProduto = (p = {}) => `<form><label>Título</label><input name="titulo" value="${esc(p.titulo || '')}" required maxlength="80">
   <label>Descrição (o que vem no kit)</label><textarea name="descricao" rows="3">${esc(p.descricao || '')}</textarea>
   <div class="row"><div style="flex:1"><label>Preço</label><input name="preco" value="${p.preco ? (p.preco / 100).toFixed(2).replace('.', ',') : ''}" required></div>
-  <div style="flex:1"><label>Taxa de entrega</label><input name="entrega" value="${p.entrega !== undefined ? (p.entrega / 100).toFixed(2).replace('.', ',') : '8,00'}" required></div></div>
+  <div style="flex:1"><label>Taxa de entrega (mínimo R$ 15,00)</label><input name="entrega" value="${p.entrega !== undefined ? (p.entrega / 100).toFixed(2).replace('.', ',') : '15,00'}" required></div></div>
   <label>Categoria</label><select name="categoria">${['bebidas', 'mercearia', 'conveniencia', 'presentes', 'outros'].map(k => `<option ${p.categoria === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
   <label>Foto</label><input name="foto" type="file" accept="image/*">
   <button style="margin-top:10px">${p.id ? 'Salvar' : 'Publicar produto'}</button> <span class="small" data-msg></span></form>`;
@@ -157,6 +157,7 @@ function ligaForm(f, p) {
     e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const msg = f.querySelector('[data-msg]');
     const preco = reais2cent(d.preco), entrega = reais2cent(d.entrega);
     if (!preco || entrega === null) return msg.textContent = 'Confira preço e entrega (ex: 49,90).';
+    if (entrega < 1500) return msg.textContent = 'A taxa de entrega mínima é R$ 15,00.';
     const doc = { titulo: d.titulo.trim().slice(0, 80), descricao: d.descricao.trim().slice(0, 1500), preco, entrega, categoria: d.categoria,
       maior18: d.categoria === 'bebidas', loja_id: loja.id, loja_nome: loja.nome, atualizado: F.serverTimestamp() };
     if (f.foto.files[0]) doc.foto = await comprimir(f.foto.files[0], 900);
