@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vitrine</title>
+<meta name="description" content="Kits de bebida das adegas de Fátima do Sul. Pague por PIX e receba por motoboy.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{--bg:#f6f4f1;--card:#fff;--card2:#f1eee9;--line:#e6e1da;--txt:#1d1b19;--mut:#77716a;--acc:#d9465f;--acc2:#f08a4b;--ok:#1f9d6b;--r:16px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 Inter,-apple-system,Segoe UI,sans-serif}
+a{color:inherit}h1,h2,h3{margin:.2em 0 .5em;line-height:1.15;letter-spacing:-.01em}img{max-width:100%}
+.demo{background:#1d1b19;color:#ffd27a;text-align:center;font-size:13px;padding:7px 12px}
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.93);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hw{max-width:1180px;margin:auto;display:flex;align-items:center;gap:14px;padding:12px 16px}
+.logo{font-weight:900;font-size:22px;text-decoration:none;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;color:transparent}
+.busca{flex:1;max-width:460px}.busca input{width:100%;border-radius:99px;padding:10px 16px;background:var(--card2);border:0;font:inherit}
+.hw .cta{margin-left:auto}
+main{max-width:1180px;margin:auto;padding:20px 16px}
+.btn{display:inline-block;background:var(--acc);color:#fff;border:0;border-radius:11px;padding:12px 20px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;text-align:center}
+.btn.ghost{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3)}.btn.sec{background:var(--card2);color:var(--txt);border:1px solid var(--line)}
+.btn.wa{background:#1fa855}.btn.big{width:100%;padding:15px;font-size:16px}
+/* slider */
+.slider{position:relative;overflow:hidden;border-radius:26px;margin-bottom:18px;color:#fff;box-shadow:0 20px 50px rgba(60,30,20,.18)}
+.slides{display:flex;transition:transform .6s cubic-bezier(.65,.05,.25,1)}
+.slide{min-width:100%;display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:20px;padding:46px 56px;min-height:420px;
+background:radial-gradient(circle at 85% 20%,rgba(255,170,90,.35),transparent 50%),radial-gradient(circle at 0 100%,rgba(217,70,95,.55),transparent 55%),linear-gradient(120deg,#26161c,#3a1b24)}
+.slide:nth-child(3n+2){background:radial-gradient(circle at 90% 10%,rgba(250,200,90,.4),transparent 50%),linear-gradient(120deg,#2a1d0e,#5a3410)}
+.slide:nth-child(3n){background:radial-gradient(circle at 90% 10%,rgba(120,160,255,.35),transparent 50%),linear-gradient(120deg,#101830,#1f2f66)}
+.eyebrow{display:inline-block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;background:rgba(255,255,255,.14);padding:5px 12px;border-radius:99px;margin-bottom:14px}
+.slide h1,.slide h2{font-size:clamp(26px,4.2vw,48px);line-height:1.05;margin:0 0 12px}
+.slide p{color:rgba(255,255,255,.82);max-width:480px;margin:0 0 16px}.s-price{font-size:clamp(28px,3.5vw,40px);font-weight:900;color:#ffd27a;margin-bottom:8px}
+.s-btns{display:flex;gap:10px;flex-wrap:wrap}.s-img{display:flex;justify-content:center;cursor:pointer}
+.s-img img{width:min(360px,100%);aspect-ratio:1;object-fit:cover;border-radius:22px;box-shadow:0 25px 60px rgba(0,0,0,.45);transform:rotate(2deg)}
+.s-art{position:relative;height:300px}.blob{position:absolute;inset:10% 10% 10% 20%;border-radius:42% 58% 63% 37%/41% 44% 56% 59%;background:linear-gradient(135deg,var(--acc),var(--acc2));animation:morph 9s ease-in-out infinite}
+.blob.b2{inset:30% 25% 0 45%;background:linear-gradient(135deg,#ffd27a,#ff8a5c);opacity:.75;animation-duration:12s}
+@keyframes morph{50%{border-radius:58% 42% 37% 63%/56% 59% 41% 44%;transform:rotate(12deg)}}
+.nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;font-size:28px;line-height:1;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);color:#fff;cursor:pointer}
+.nav.prev{left:14px}.nav.next{right:14px}
+.dots{position:absolute;bottom:16px;left:0;right:0;display:flex;justify-content:center;gap:8px}
+.dots button{width:9px;height:9px;border:0;padding:0;border-radius:99px;background:rgba(255,255,255,.4);transition:width .3s;cursor:pointer}.dots button.on{width:26px;background:#fff}
+.benef{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
+.benef div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.benef b{display:block;font-size:14px}.benef span{font-size:12.5px;color:var(--mut)}
+.sec-t{display:flex;justify-content:space-between;align-items:baseline;margin:26px 0 12px}.sec-t h2{margin:0;font-size:21px}.mut{color:var(--mut)}.small{font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;transition:transform .18s,box-shadow .18s}
+.card:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(60,40,20,.12)}
+.card .img{position:relative;aspect-ratio:1;background:var(--card2)}.card img{width:100%;height:100%;object-fit:cover;display:block}
+.badge{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.92);font-size:11px;font-weight:600;padding:4px 9px;border-radius:99px}
+.card .b{padding:11px 13px 13px}.card .t{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.price{font-weight:800;font-size:17px}
+.lojas{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.loja{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.loja img{width:56px;height:56px;border-radius:50%;object-fit:cover}.loja div{display:flex;flex-direction:column}
+.passos{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.passos div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.passos span{display:inline-flex;width:32px;height:32px;border-radius:50%;align-items:center;justify-content:center;background:var(--acc);color:#fff;font-weight:800;margin-bottom:8px}
+.passos b{display:block}.passos p{margin:4px 0 0;font-size:13.5px;color:var(--mut)}
+footer{border-top:1px solid var(--line);margin-top:40px;background:var(--card);padding:26px 16px;text-align:center;font-size:13px;color:var(--mut)}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(20,15,12,.6);display:none;align-items:flex-start;justify-content:center;z-index:20;overflow:auto;padding:30px 12px}
+.modal.on{display:flex}.mbox{background:var(--card);border-radius:22px;max-width:920px;width:100%;position:relative;overflow:hidden}
+.fechar{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;cursor:pointer;z-index:2}
+.pgrid{display:grid;grid-template-columns:1fr 1fr}.pgrid>img{width:100%;aspect-ratio:1;object-fit:cover;align-self:start;position:sticky;top:0}.pinfo{padding:26px}
+label{display:block;margin:12px 0 4px;font-size:13px;color:var(--mut)}
+input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;color:var(--txt)}
+.check{display:flex;gap:8px;align-items:flex-start;color:var(--txt);font-size:14px}.check input{width:auto;margin-top:3px}
+.resumo{width:100%;border-collapse:collapse;margin-top:12px}.resumo td{padding:4px 0}.resumo tr.tot td{font-weight:800;font-size:18px;border-top:1px solid var(--line);padding-top:10px}
+.aviso{background:#fff6e5;border:1px solid #f1d49a;padding:10px 12px;border-radius:10px;font-size:13px}.erro{background:#fdecef;border:1px solid #f3b6c1;color:#8c1d33;padding:10px;border-radius:10px}
+.pix{display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:center}#qr{background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px;width:220px}
+#qr img,#qr canvas{width:100%!important;height:auto!important}
+.copia{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;background:var(--card2);border:1px dashed #cfc7bc;padding:11px;border-radius:10px}
+@media(max-width:900px){.slide{grid-template-columns:1fr;padding:34px 26px 56px;min-height:0}.s-img{order:-1}.s-img img{width:min(240px,70%)}.s-art{display:none}
+.nav{display:none}.benef,.passos{grid-template-columns:repeat(2,1fr)}.pgrid{grid-template-columns:1fr}.pgrid>img{position:static}.pix{grid-template-columns:1fr}#qr{margin:auto}}
+@media(max-width:760px){main{padding:14px 12px}.hw{flex-wrap:wrap;padding:10px 12px}.busca{order:3;flex-basis:100%;max-width:none}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card .b{padding:9px 10px 11px}.price{font-size:15px}.card .t{font-size:14px}
+.slide h1,.slide h2{font-size:26px}.lojas{grid-template-columns:1fr}.modal{padding:0}.mbox{border-radius:0;min-height:100%}.pinfo{padding:20px}}
+</style>
+</head>
+<body>
+<div class="demo" id="demo" hidden>SITE DE DEMONSTRAÇÃO — lojas e chaves PIX fictícias. Não faça pagamentos.</div>
+<header><div class="hw"><a class="logo" href="#" id="logo">Vitrine</a>
+<div class="busca"><input id="busca" placeholder="Buscar produto ou loja" oninput="renderGrid()"></div>
+<a class="btn cta" href="#produtos" style="padding:9px 16px">Ver produtos</a></div></header>
+<main>
+<section class="slider" id="slider"><div class="slides" id="slides"></div>
+<button class="nav prev" aria-label="Anterior" onclick="sl.go(-1)">&#8249;</button><button class="nav next" aria-label="Próximo" onclick="sl.go(1)">&#8250;</button><div class="dots" id="dots"></div></section>
+<section class="benef"><div><b>Entrega rápida</b><span>Motoboy na sua porta</span></div><div><b>PIX na hora</b><span>QR Code ou copia e cola</span></div>
+<div><b>Lojas da cidade</b><span>Comércio local</span></div><div><b>Atendimento no chat</b><span>Direto pelo site</span></div></section>
+<div id="produtos"></div><div class="sec-t"><h2>Destaques</h2><span class="mut small" id="nitens"></span></div>
+<div class="grid" id="grid"></div>
+<div class="sec-t"><h2>Lojas parceiras</h2></div><div class="lojas" id="lojas"></div>
+<section style="margin-top:30px"><h2>Como funciona</h2><div class="passos">
+<div><span>1</span><b>Escolha</b><p>Escolha o kit e a quantidade.</p></div><div><span>2</span><b>Pague por PIX</b><p>QR Code ou copia e cola com entrega já somada.</p></div>
+<div><span>3</span><b>Mande o pedido</b><p>Envie o pedido e o comprovante pelo chat do site.</p></div><div><span>4</span><b>Receba</b><p>O motoboy leva até você (documento com foto para bebidas).</p></div></div></section>
+</main>
+<footer id="rodape"></footer>
+
+<div class="modal" id="modal" onclick="if(event.target===this)fechar()"><div class="mbox" id="mbox"></div></div>
+
+<script>
+let D = null;
+const brl = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- PIX BR Code (padrão BACEN) ----------
+const emv = (id, v) => id + String(v.length).padStart(2, '0') + v;
+function crc16(s) {
+  let crc = 0xFFFF;
+  for (const b of new TextEncoder().encode(s)) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+const ascii = (t, n) => (t.normalize('NFKD').replace(/[^\x20-\x7E]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, n) || 'LOJA');
+function pixPayload(chave, nome, cidade, valor, txid) {
+  const c = emv('00', '01') + emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', chave)) + emv('52', '0000') + emv('53', '986')
+    + emv('54', valor.toFixed(2)) + emv('58', 'BR') + emv('59', ascii(nome, 25)) + emv('60', ascii(cidade, 15))
+    + emv('62', emv('05', txid.replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***')) + '6304';
+  return c + crc16(c);
+}
+
+// ---------- render ----------
+function card(p) {
+  const l = D.lojas[p.loja];
+  return `<div class="card" onclick="abrir(${p.id})"><div class="img"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}" loading="lazy">
+  <span class="badge">${p.maior18 ? 'Bebidas · 18+' : esc(p.categoria)}</span></div>
+  <div class="b"><span class="t">${esc(p.titulo)}</span><span class="mut small">${esc(l.nome)}</span><div class="price">${brl(p.preco)}</div></div></div>`;
+}
+function renderGrid() {
+  const q = document.getElementById('busca').value.toLowerCase().trim();
+  const itens = D.produtos.filter(p => !q || (p.titulo + ' ' + p.descricao + ' ' + D.lojas[p.loja].nome).toLowerCase().includes(q));
+  document.getElementById('grid').innerHTML = itens.map(card).join('') || '<p class="mut">Nada encontrado.</p>';
+  document.getElementById('nitens').textContent = itens.length + (itens.length === 1 ? ' item' : ' itens');
+}
+function renderSlides() {
+  const c = D.config;
+  let h = `<div class="slide"><div><span class="eyebrow">${esc(c.cidade)}</span><h1>${esc(c.banner_titulo)}</h1><p>${esc(c.banner_sub)}</p>
+    <div class="s-btns"><a class="btn" href="#produtos">Ver produtos</a></div></div><div class="s-art"><div class="blob"></div><div class="blob b2"></div></div></div>`;
+  for (const p of D.produtos.slice(0, 5)) {
+    h += `<div class="slide"><div><span class="eyebrow">${esc(D.lojas[p.loja].nome)}</span><h2>${esc(p.titulo)}</h2>
+      <p>${esc(p.descricao.split('\n')[0])}</p><div class="s-price">${brl(p.preco)}</div>
+      <div class="s-btns"><button class="btn" onclick="abrir(${p.id})">Comprar agora</button></div></div>
+      <div class="s-img" onclick="abrir(${p.id})"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}"></div></div>`;
+  }
+  document.getElementById('slides').innerHTML = h;
+}
+const sl = (() => {
+  let i = 0, n = 0, t;
+  const box = () => document.getElementById('slides'), dots = () => document.getElementById('dots');
+  function init() {
+    n = box().children.length; dots().innerHTML = '';
+    for (let k = 0; k < n; k++) { const d = document.createElement('button'); d.setAttribute('aria-label', 'Slide ' + (k + 1)); d.onclick = () => go(k - i); dots().appendChild(d); }
+    let x0 = null;
+    box().addEventListener('touchstart', e => x0 = e.touches[0].clientX, {passive: true});
+    box().addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null; });
+    const r = document.getElementById('slider'); r.onmouseenter = () => clearInterval(t); r.onmouseleave = restart;
+    document.addEventListener('visibilitychange', () => document.hidden ? clearInterval(t) : restart());
+    show();
+  }
+  function show() { box().style.transform = `translateX(${-i * 100}%)`; [...dots().children].forEach((d, k) => d.classList.toggle('on', k === i)); restart(); }
+  function go(s) { i = (i + s + n) % n; show(); }
+  function restart() { clearInterval(t); t = setInterval(() => go(1), 5500); }
+  return {init, go};
+})();
+
+// ---------- produto / checkout ----------
+let atual = null;
+function fechar() { document.getElementById('modal').classList.remove('on'); document.body.style.overflow = ''; history.replaceState(null, '', ' '); }
+function abrir(id) {
+  const p = D.produtos.find(x => x.id === id); if (!p) return; atual = p;
+  const l = D.lojas[p.loja];
+  document.getElementById('mbox').innerHTML = `<button class="fechar" onclick="fechar()" aria-label="Fechar">&times;</button>
+  <div class="pgrid"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}"><div class="pinfo">
+  <div class="mut small">${esc(l.nome)} · ${esc(l.cidade)}</div><h2>${esc(p.titulo)}</h2><div class="price" style="font-size:28px">${brl(p.preco)}</div>
+  <p style="white-space:pre-line">${esc(p.descricao)}</p>
+  <form id="fcomp" onsubmit="return gerar(event)">
+  <label>Quantidade</label><input type="number" id="qtd" min="1" max="20" value="1" oninput="tot()">
+  <label>Seu nome</label><input id="nome" required>
+  <label>Endereço completo (rua, número, bairro)</label><textarea id="end" rows="2" required></textarea>
+  <label>Telefone / WhatsApp</label><input id="tel" required placeholder="(67) 9....">
+  ${p.maior18 ? `<p class="aviso" style="margin-top:12px">Bebida alcoólica: venda proibida para menores de 18 anos. O entregador confere documento com foto.</p>
+  <label class="check"><input type="checkbox" id="m18" required> Tenho 18 anos ou mais e vou apresentar documento na entrega.</label>` : ''}
+  <table class="resumo"><tr><td>Produtos</td><td id="r1" style="text-align:right"></td></tr><tr><td>Entrega (motoboy)</td><td style="text-align:right">${brl(p.entrega)}</td></tr>
+  <tr class="tot"><td>Total</td><td id="r3" style="text-align:right"></td></tr></table>
+  <button class="btn big" style="margin-top:14px">Gerar PIX</button></form><div id="pagar"></div></div></div>`;
+  document.getElementById('modal').classList.add('on'); document.body.style.overflow = 'hidden'; tot();
+  history.replaceState(null, '', '#p' + id);
+}
+function tot() {
+  const q = Math.max(1, Math.min(20, +document.getElementById('qtd').value || 1));
+  document.getElementById('r1').textContent = brl(atual.preco * q); document.getElementById('r3').textContent = brl(atual.preco * q + atual.entrega);
+}
+function gerar(e) {
+  e.preventDefault();
+  const p = atual, l = D.lojas[p.loja], c = D.config;
+  const q = Math.max(1, Math.min(20, +document.getElementById('qtd').value || 1));
+  const total = Math.round((p.preco * q + p.entrega) * 100) / 100;
+  const pedido = 'P' + Date.now().toString(36).toUpperCase();
+  const payload = pixPayload(l.chave_pix, l.nome, l.cidade, total, pedido);
+  const nome = document.getElementById('nome').value, end = document.getElementById('end').value, tel = document.getElementById('tel').value;
+  const msg = `*Pedido ${pedido}*\n${q}x ${p.titulo}\nLoja: ${l.nome}\nTotal: ${brl(total)} (entrega inclusa)\n\nNome: ${nome}\nEndereço: ${end}\nTelefone: ${tel}`
+    + (p.maior18 ? '\nDeclaro ter 18+ e apresento documento na entrega.' : '') + '\n\nSegue o comprovante do PIX:';
+  const wa = c.whatsapp ? `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}` : '';
+  document.getElementById('fcomp').style.display = 'none';
+  document.getElementById('pagar').innerHTML = `<h3 style="margin-top:6px">Pague ${brl(total)} com PIX</h3>
+  ${c.demonstracao ? '<p class="erro">Demonstração: chave PIX fictícia, não pague.</p>' : ''}
+  <div class="pix"><div id="qr"></div><div><p class="mut small" style="margin-top:0">App do banco → PIX → <b>Pix Copia e Cola</b> (ou leia o QR). O valor já vem preenchido.</p>
+  <div class="copia" id="cc">${esc(payload)}</div><button class="btn sec" style="margin-top:8px" onclick="navigator.clipboard.writeText(document.getElementById('cc').innerText);this.textContent='Copiado!'">Copiar código PIX</button></div></div>
+  ${c.tawk ? `<button class="btn big" style="margin-top:14px" onclick="chatPedido()">Enviar pedido e comprovante pelo chat</button>` : ''}
+  ${wa ? `<a class="btn wa big" style="margin-top:10px" target="_blank" href="${wa}">Enviar pelo WhatsApp</a>` : ''}
+  ${!c.tawk && !wa ? '<p class="aviso" style="margin-top:14px">Chat ainda não configurado (campo "tawk" no produtos.json).</p>' : ''}
+  <p class="mut small">Pedido <b>${pedido}</b>. Depois de pagar, envie o comprovante para confirmarmos e despacharmos o motoboy.</p>`;
+  ultimoPedido = msg.replace(/\*/g, '');
+  new QRCode(document.getElementById('qr'), {text: payload, width: 400, height: 400, correctLevel: QRCode.CorrectLevel.M});
+  return false;
+}
+
+// ---------- chat (tawk.to) ----------
+let ultimoPedido = '';
+function carregaChat(id) {
+  window.Tawk_API = window.Tawk_API || {}; window.Tawk_LoadStart = new Date();
+  const s = document.createElement('script'); s.async = true; s.src = 'https://embed.tawk.to/' + id; s.charset = 'UTF-8';
+  s.setAttribute('crossorigin', '*'); document.head.appendChild(s);
+}
+function chatPedido() {
+  navigator.clipboard.writeText(ultimoPedido).catch(() => {});
+  if (window.Tawk_API && Tawk_API.maximize) Tawk_API.maximize();
+  alert('Os dados do pedido foram copiados. No chat, cole a mensagem e anexe o comprovante (clipe).');
+}
+
+// ---------- init ----------
+fetch('produtos.json', {cache: 'no-store'}).then(r => r.json()).then(d => {
+  D = d; const c = d.config;
+  document.title = c.nome_site; document.getElementById('logo').textContent = c.nome_site;
+  document.getElementById('demo').hidden = !c.demonstracao;
+  document.getElementById('rodape').innerHTML = `<b>${esc(c.nome_site)}</b> — comércio local de ${esc(c.cidade)}. Venda de bebidas alcoólicas proibida para menores de 18 anos.`;
+  renderSlides(); sl.init(); renderGrid();
+  if (c.tawk) carregaChat(c.tawk);
+  document.getElementById('lojas').innerHTML = Object.values(d.lojas).map(l => `<div class="loja"><img src="${esc(l.logo)}" alt=""><div><b>${esc(l.nome)}</b>
+    <span class="mut small">${esc(l.cidade)} · ${d.produtos.filter(p => p.loja === l.usuario).length} produto(s)</span></div></div>`).join('');
+  const m = location.hash.match(/^#p(\d+)$/); if (m) abrir(+m[1]);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+</script>
+</body>
+</html>

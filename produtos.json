@@ -1,0 +1,64 @@
+{
+  "config": {
+    "nome_site": "Vitrine",
+    "cidade": "Fátima do Sul",
+    "whatsapp": "",
+    "demonstracao": true,
+    "banner_titulo": "Bebida gelada na sua porta em Fátima do Sul",
+    "banner_sub": "Kits prontos das adegas da cidade. Pague por PIX e receba por motoboy. Venda proibida para menores de 18 anos.",
+    "tawk": ""
+  },
+  "lojas": {
+    "emporiogelado": {
+      "nome": "Empório Gelado",
+      "usuario": "emporiogelado",
+      "cidade": "Fátima do Sul",
+      "bio": "Destilados, vinhos e kits presente. Entrega por motoboy em Fátima do Sul.",
+      "logo": "img/demo_fd133206149a4dfeaf89ff4b322797a4.jpg",
+      "chave_pix": "da47f430-b90b-4c94-9ef7-ddf59646f371"
+    },
+    "adegafatima": {
+      "nome": "Adega Fátima",
+      "usuario": "adegafatima",
+      "cidade": "Fátima do Sul",
+      "bio": "Cervejas geladas e kits pro fim de semana. Entrega por motoboy em Fátima do Sul.",
+      "logo": "img/demo_2faaa3e90f52461db8ed41ef2af65665.jpg",
+      "chave_pix": "a5597e4c-c72b-4bae-8210-4442542aea37"
+    }
+  },
+  "produtos": [
+    {
+      "id": 3,
+      "titulo": "Kit Premium — Whisky Black Label 1L + energéticos",
+      "descricao": "1 garrafa Johnnie Walker Black Label 1L\n+ 6 latas de energético Red Bull 250ml\n+ 1 saco de gelo 5kg\n\nÓtimo pra presente de fim de ano. Entrega por motoboy em Fátima do Sul. Venda proibida para menores de 18 anos: o entregador confere documento com foto.",
+      "preco": 300.0,
+      "entrega": 8.0,
+      "categoria": "bebidas",
+      "loja": "emporiogelado",
+      "foto": "img/demo_f19ee6864b3146d0b23c8a73618bf7a4.jpg",
+      "maior18": true
+    },
+    {
+      "id": 2,
+      "titulo": "Kit Churrasco — 15 long necks + gelo",
+      "descricao": "15 long necks Heineken 330ml\n+ 2 sacos de gelo 5kg\n+ 1 pacote de amendoim 500g\n\nEntrega por motoboy em Fátima do Sul. Venda proibida para menores de 18 anos: o entregador confere documento com foto.",
+      "preco": 100.0,
+      "entrega": 8.0,
+      "categoria": "bebidas",
+      "loja": "adegafatima",
+      "foto": "img/demo_8b3c7c4d10b14bfe8ff7836e1f1c7261.jpg",
+      "maior18": true
+    },
+    {
+      "id": 1,
+      "titulo": "Kit Cerveja Gelada — 12 latas",
+      "descricao": "12 latas de cerveja Brahma Duplo Malte 350ml (geladas)\n+ 1 saco de gelo 2kg\n\nEntrega por motoboy em Fátima do Sul. Venda proibida para menores de 18 anos: o entregador confere documento com foto.",
+      "preco": 50.0,
+      "entrega": 8.0,
+      "categoria": "bebidas",
+      "loja": "adegafatima",
+      "foto": "img/demo_ffcc2d04b84c4da99fcb9fbd8c2529c5.jpg",
+      "maior18": true
+    }
+  ]
+}
