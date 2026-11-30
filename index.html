@@ -263,6 +263,12 @@ function blocoPix(l, total, ref) {
   <div class="pix"><div id="qr"></div><div><p class="mut small" style="margin-top:0">App do banco → PIX → <b>Pix Copia e Cola</b> (ou leia o QR). O valor já vem preenchido.</p>
   <div class="copia" id="cc">${esc(payload)}</div><button type="button" class="btn sec" style="margin-top:8px" onclick="navigator.clipboard.writeText(document.getElementById('cc').innerText);this.textContent='Copiado!'">Copiar código PIX</button></div></div>`;
 }
+function blocoLinksPix(usuario, total) {
+  const url = `https://linkspix.app/${encodeURIComponent(usuario)}/${(total / 100).toFixed(2)}`;
+  return `<h3 style="margin-top:6px">Pague ${brl(total)} com PIX</h3>
+  <p class="mut small" style="margin-top:0">Toque no botão: abre a página de pagamento com o valor já preenchido (QR Code e copia e cola). Depois volte aqui e envie o comprovante.</p>
+  <a class="btn big" href="${url}" target="_blank" rel="noopener">Pagar ${brl(total)} com PIX</a>`;
+}
 async function gerar(e) {
   e.preventDefault();
   const p = atual, l = D.lojas[p.loja];
@@ -325,7 +331,8 @@ function acompanhar(id) {
     let corpo = '';
     if (p.status === 'novo') corpo = `<div class="ent-box off"><b>●</b> Aguardando ${esc(l.nome || 'a loja')} aceitar. Não pague ainda: o PIX aparece aqui quando a loja aceitar.</div>
       <button class="btn sec" onclick="cancelarPedido('${id}')">Cancelar pedido</button>`;
-    if (p.status === 'aceito' || p.status === 'comprovante') corpo = blocoPix(l, p.total, 'PED' + id.slice(0, 8))
+    const prodLP = D.produtos.find(x => x.id === p.produto_id)?.linkspix || l.linkspix;
+    if (p.status === 'aceito' || p.status === 'comprovante') corpo = (prodLP ? blocoLinksPix(prodLP, p.total) : blocoPix(l, p.total, 'PED' + id.slice(0, 8)))
       + (p.status === 'comprovante' ? '<p class="okmsg" style="margin-top:12px">Comprovante enviado. Aguardando a loja confirmar.</p>' : '')
       + `<label style="margin-top:14px">${p.status === 'comprovante' ? 'Reenviar' : 'Enviar'} comprovante (foto/print)</label><input type="file" accept="image/*" onchange="enviarComp('${id}', this)">
       ${p.status === 'aceito' ? `<button class="btn sec" style="margin-top:10px" onclick="cancelarPedido('${id}')">Cancelar pedido</button>` : ''}`;
