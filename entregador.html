@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entregador</title><meta name="robots" content="noindex"><link rel="stylesheet" href="painel.css"></head>
+<body>
+<header><div class="hw"><a class="logo" href="./">Vitrine</a><span class="small" style="color:#bdb6ad">entregador</span><span class="sp"></span>
+<span id="quem" class="small" style="color:#bdb6ad"></span><a href="#" class="l" id="sair" hidden>Sair</a></div></header>
+<main id="app"><div class="box mut">Carregando…</div></main>
+<script type="module">
+import { initFirebase, brl, esc } from './fb.js';
+const $ = s => document.querySelector(s), app = $('#app');
+const fb = await initFirebase();
+if (!fb) { app.innerHTML = '<div class="box aviso">Sistema indisponível.</div>'; throw 0; }
+const { auth, db, A, F } = fb;
+const lojaConvite = new URLSearchParams(location.search).get('loja');
+let eu = null, entregas = [], unsub = [], abertos = new Set(), msgs = {}, unsubMsg = {};
+$('#sair').onclick = e => { e.preventDefault(); A.signOut(auth); };
+
+let ctx = null; document.addEventListener('click', () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); }, { once: true });
+function bip() { if (!ctx) return; [0, .25].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 760; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(.25, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .25); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .25); }); }
+
+A.onAuthStateChanged(auth, u => {
+  unsub.forEach(f => f()); unsub = []; Object.values(unsubMsg).forEach(f => f());
+  if (!u || u.isAnonymous) { $('#sair').hidden = true; $('#quem').textContent = ''; return login(); }
+  $('#sair').hidden = false; $('#quem').textContent = u.email;
+  unsub.push(F.onSnapshot(F.doc(db, 'entregadores', u.uid), async s => {
+    eu = s.exists() ? { id: s.id, ...s.data() } : null;
+    if (!eu) return cadastro(u);
+    if (lojaConvite && eu.loja_pedida !== lojaConvite && eu.loja_id !== lojaConvite)
+      return F.updateDoc(F.doc(db, 'entregadores', u.uid), { loja_pedida: lojaConvite });
+    if (!eu.aprovado) return pendente();
+    if (!unsub.ouvindo) { unsub.ouvindo = true; ouvir(u.uid); }
+    render();
+  }));
+});
+
+function login(err = '') {
+  app.innerHTML = `<div class="box" style="max-width:420px;margin:24px auto"><h2>Área do entregador</h2>
+  ${lojaConvite ? '<p class="okmsg small">Você foi convidado por uma loja. Entre ou crie sua conta para aceitar.</p>' : ''}${err ? `<p class="erro">${esc(err)}</p>` : ''}
+  <label>E-mail</label><input id="em" type="email"><label>Senha</label><input id="se" type="password">
+  <div class="row" style="margin-top:12px"><button id="ent">Entrar</button><button class="sec" id="cri">Criar conta</button></div></div>`;
+  $('#ent').onclick = () => A.signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#se').value).catch(() => login('E-mail ou senha incorretos.'));
+  $('#cri').onclick = () => { if ($('#se').value.length < 8) return login('Senha precisa de 8 caracteres.');
+    A.createUserWithEmailAndPassword(auth, $('#em').value.trim(), $('#se').value).catch(e => login(e.code === 'auth/email-already-in-use' ? 'E-mail já cadastrado. Clique em Entrar.' : e.message)); };
+}
+function cadastro(u) {
+  app.innerHTML = `<div class="box" style="max-width:480px;margin:20px auto"><h2>Seus dados</h2>
+  <p class="small mut">O <b>cliente vê só o seu apelido</b>. Nome completo e telefone ficam apenas com a loja e a administração.</p>
+  <label>Nome completo</label><input id="n" maxlength="80"><label>Apelido (aparece pro cliente)</label><input id="a" maxlength="20" placeholder="Ex: Carlos">
+  <label>Telefone</label><input id="t" maxlength="20">
+  <label style="display:flex;gap:8px;color:var(--txt)"><input type="checkbox" id="c1" style="width:auto"> Sou maior de 18 anos, tenho habilitação válida e vou conferir documento com foto em toda entrega de bebida alcoólica.</label>
+  <button id="ok" style="margin-top:12px">Salvar</button><p id="m"></p></div>`;
+  $('#ok').onclick = () => {
+    if (!$('#n').value.trim() || !$('#a').value.trim() || !$('#t').value.trim() || !$('#c1').checked) return $('#m').innerHTML = '<span class="erro">Preencha tudo e marque a declaração.</span>';
+    F.setDoc(F.doc(db, 'entregadores', u.uid), { nome: $('#n').value.trim(), apelido: $('#a').value.trim(), telefone: $('#t').value.trim(),
+      loja_id: null, loja_pedida: lojaConvite || null, aprovado: false, online: false, criado: F.serverTimestamp() }).catch(e => $('#m').innerHTML = `<span class="erro">${esc(e.message)}</span>`);
+  };
+}
+function pendente() {
+  app.innerHTML = `<div class="box" style="max-width:480px;margin:20px auto"><h2>Olá, ${esc(eu.apelido)}</h2>
+  ${eu.loja_pedida ? '<p class="aviso">Aguardando a loja aprovar você. Esta tela atualiza sozinha.</p>'
+    : '<p class="aviso">Peça para a loja te mandar o link de convite de entregador e abra ele aqui.</p>'}</div>`;
+}
+
+function ouvir(uid) {
+  let primeira = true;
+  unsub.push(F.onSnapshot(F.query(F.collection(db, 'pedidos'), F.where('entregador_uid', '==', uid)), s => {
+    const antes = new Set(entregas.map(p => p.id));
+    entregas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.saiu_em?.seconds || 9e9) - (a.saiu_em?.seconds || 9e9));
+    if (!primeira && entregas.some(p => p.status === 'saiu' && !antes.has(p.id))) { bip(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
+    primeira = false;
+    entregas.filter(p => p.status === 'saiu').forEach(p => { if (!unsubMsg[p.id]) unsubMsg[p.id] = F.onSnapshot(F.collection(db, 'pedidos', p.id, 'mensagens'), m => {
+      msgs[p.id] = m.docs.map(d => d.data()).sort((a, b) => (a.criado?.seconds || 9e9) - (b.criado?.seconds || 9e9)); renderChat(p.id); }); });
+    render();
+  }, e => app.insertAdjacentHTML('afterbegin', `<p class="erro">${esc(e.message)}</p>`)));
+}
+
+function render() {
+  if (!eu?.aprovado) return;
+  const ativas = entregas.filter(p => p.status === 'saiu'), feitas = entregas.filter(p => p.status === 'entregue');
+  const hoje = new Date().toDateString(), hojeN = feitas.filter(p => p.entregue_em?.toDate?.().toDateString() === hoje).length;
+  app.innerHTML = `<div class="sws"><div class="sw ${eu.online ? 'on' : ''}" id="onl"><div><b>${eu.online ? 'Estou online' : 'Estou offline'}</b>
+    <span class="small mut">${eu.online ? 'A loja vê que você está disponível' : 'Toque pra ficar disponível'}</span></div><span class="t"></span></div>
+    <div class="kpi"><span>Entregas hoje</span><b>${hojeN}</b></div></div>
+  <h2>Para entregar (${ativas.length})</h2>
+  ${ativas.map(p => `<div class="ped novo"><div class="row" style="justify-content:space-between"><h3>${p.qtd}× ${esc(p.produto_titulo)}</h3><span class="st saiu">A caminho</span></div>
+    <p style="margin:8px 0"><b>${esc(p.cliente_apelido || 'Cliente')}</b><br>${esc(p.endereco)}</p>
+    ${p.maior18 ? '<p class="aviso small"><b>Bebida alcoólica:</b> peça documento com foto. Menor de 18 ou sem documento: NÃO entregue e volte com o pedido.</p>' : ''}
+    <div class="acoes">${p.mapa ? `<a class="btn" href="${esc(p.mapa)}" target="_blank" rel="noopener">Abrir rota</a>` : ''}
+    <button class="ok" data-ent="${p.id}">Entreguei</button></div>
+    <div class="chat" data-chat="${p.id}"></div></div>`).join('') || '<div class="box mut">Nenhuma entrega agora. Deixe esta tela aberta: entrega nova toca um aviso.</div>'}
+  ${feitas.length ? `<h3 style="margin-top:20px">Entregues</h3><div class="box"><table>${feitas.slice(0, 30).map(p => `<tr><td class="small">${p.entregue_em?.toDate?.().toLocaleString('pt-BR') || ''}</td>
+    <td>${p.qtd}× ${esc(p.produto_titulo)}</td></tr>`).join('')}</table></div>` : ''}`;
+  $('#onl').onclick = () => F.updateDoc(F.doc(db, 'entregadores', eu.id), { online: !eu.online });
+  app.querySelectorAll('[data-ent]').forEach(b => b.onclick = () => {
+    const p = entregas.find(x => x.id === b.dataset.ent);
+    if (p.maior18 && !confirm('Você conferiu o documento com foto e a pessoa tem 18 anos ou mais?')) return;
+    F.updateDoc(F.doc(db, 'pedidos', b.dataset.ent), { status: 'entregue', entregue_em: F.serverTimestamp(), atualizado: F.serverTimestamp() }).catch(e => alert(e.message));
+  });
+  ativas.forEach(p => renderChat(p.id));
+}
+function renderChat(id) {
+  const el = document.querySelector(`[data-chat="${id}"]`); if (!el) return;
+  const aberto = abertos.has(id), ms = msgs[id] || [], rasc = el.querySelector('input')?.value || '';
+  el.innerHTML = `<div class="ch" data-t="${id}">Conversa do pedido ${ms.length ? `<span class="small mut">(${ms.length})</span>` : ''}<span>${aberto ? '▲' : '▼'}</span></div>
+  ${aberto ? `<div class="msgs">${ms.map(m => `<div class="m ${m.de === 'entregador' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${{ cliente: 'Cliente', loja: 'Loja', admin: 'Suporte', entregador: 'Você' }[m.de]}</small></div>`).join('') || '<div class="vazio">Sem mensagens.</div>'}</div>
+  <form data-f="${id}"><input maxlength="600" placeholder="Ex: cheguei, estou no portão" autocomplete="off"><button>Enviar</button></form>` : ''}`;
+  el.querySelector('[data-t]').onclick = () => { aberto ? abertos.delete(id) : abertos.add(id); renderChat(id); };
+  const f = el.querySelector('form'); if (f) { f.querySelector('input').value = rasc;
+    f.onsubmit = async e => { e.preventDefault(); const i = f.querySelector('input'), t = i.value.trim(); if (!t) return; i.value = '';
+      await F.addDoc(F.collection(db, 'pedidos', id, 'mensagens'), { de: 'entregador', texto: t.slice(0, 600), criado: F.serverTimestamp() }).catch(er => { i.value = t; alert(er.message); }); }; }
+  const box = el.querySelector('.msgs'); if (box) box.scrollTop = box.scrollHeight;
+}
+</script>
+</body></html>

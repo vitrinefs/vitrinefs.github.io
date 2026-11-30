@@ -289,9 +289,12 @@ async function gerar(e) {
   $('#bEnviar').disabled = true; $('#bEnviar').textContent = 'Enviando…';
   try {
     if (!fb.auth.currentUser) await fb.A.signInAnonymously(fb.auth);
+    // o pedido guarda só o primeiro nome; nome completo e telefone vão para /privado (entregador não lê)
     const ref = await fb.F.addDoc(fb.F.collection(fb.db, 'pedidos'), {
-      produto_id: p.id, produto_titulo: p.titulo, loja_id: p.loja, qtd: q, entrega: p.entrega, total, nome, endereco: end, telefone: tel, lat: pino.lat, lng: pino.lng, mapa: mapaUrl,
+      produto_id: p.id, produto_titulo: p.titulo, loja_id: p.loja, qtd: q, entrega: p.entrega, total, cliente_apelido: nome.split(' ')[0].slice(0, 20),
+      endereco: end, lat: pino.lat, lng: pino.lng, mapa: mapaUrl,
       maior18: !!p.maior18, cliente_uid: fb.auth.currentUser.uid, status: 'novo', criado: fb.F.serverTimestamp() });
+    await fb.F.setDoc(fb.F.doc(fb.db, 'pedidos', ref.id, 'privado', 'contato'), { nome: nome.slice(0, 60), telefone: tel.slice(0, 20) });
     const meus = JSON.parse(localStorage.getItem('meusPedidos') || '[]'); meus.unshift(ref.id); localStorage.setItem('meusPedidos', JSON.stringify(meus.slice(0, 30)));
     $('#meusPed').hidden = false;
     acompanhar(ref.id);
@@ -309,7 +312,7 @@ function acompanhar(id) {
   unsubChat = fb.F.onSnapshot(fb.F.collection(fb.db, 'pedidos', id, 'mensagens'), s => {
     const ms = s.docs.map(d => d.data()).sort((a, b) => (a.criado?.seconds || 9e9) - (b.criado?.seconds || 9e9));
     const box = $('#msgs'); if (!box) return;
-    box.innerHTML = ms.length ? ms.map(m => `<div class="m ${m.de === 'cliente' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${m.de === 'cliente' ? 'Você' : m.de === 'admin' ? 'Suporte' : 'Loja'} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('')
+    box.innerHTML = ms.length ? ms.map(m => `<div class="m ${m.de === 'cliente' ? 'eu' : 'ele'}">${esc(m.texto)}<small>${m.de === 'cliente' ? 'Você' : m.de === 'admin' ? 'Suporte' : m.de === 'entregador' ? 'Entregador' : 'Loja'} · ${m.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || 'enviando…'}</small></div>`).join('')
       : '<div class="vazio">Dúvida sobre o pedido? Fale com a loja aqui.</div>';
     box.scrollTop = box.scrollHeight;
   });
@@ -327,7 +330,7 @@ function acompanhar(id) {
       + `<label style="margin-top:14px">${p.status === 'comprovante' ? 'Reenviar' : 'Enviar'} comprovante (foto/print)</label><input type="file" accept="image/*" onchange="enviarComp('${id}', this)">
       ${p.status === 'aceito' ? `<button class="btn sec" style="margin-top:10px" onclick="cancelarPedido('${id}')">Cancelar pedido</button>` : ''}`;
     if (p.status === 'pago') corpo = '<div class="ent-box"><b>●</b> Pagamento confirmado! A loja está preparando seu pedido.</div>';
-    if (p.status === 'saiu') corpo = `<div class="ent-box"><b>●</b> Saiu pra entrega${p.entregador ? ` com ${esc(p.entregador)}` : ''}! ${p.maior18 ? 'Tenha um documento com foto em mãos.' : ''}</div>`;
+    if (p.status === 'saiu') corpo = `<div class="ent-box"><b>●</b> Saiu pra entrega${p.entregador ? ` com ${esc(p.entregador)}` : ''}! Fale com a loja ou o entregador pelo chat abaixo. ${p.maior18 ? 'Tenha um documento com foto em mãos.' : ''}</div>`;
     if (p.status === 'entregue') corpo = '<div class="ent-box"><b>●</b> Entregue. Obrigado pela compra!</div>';
     if (p.status === 'recusado') corpo = `<p class="erro">A loja recusou o pedido${p.motivo ? ': ' + esc(p.motivo) : ''}. Se você já pagou, fale com a loja.</p>`;
     if (p.status === 'cancelado') corpo = '<p class="erro">Pedido cancelado.</p>';

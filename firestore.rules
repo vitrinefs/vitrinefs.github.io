@@ -18,6 +18,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // entregador: dados pessoais só para ele, a loja dele e o admin (o cliente nunca lê esta coleção)
+    match /entregadores/{uid} {
+      allow read: if logado() && (request.auth.uid == uid || resource.data.loja_id == request.auth.uid
+                    || resource.data.loja_pedida == request.auth.uid || admin());
+      allow create: if logado() && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'password'
+                    && request.resource.data.loja_id == null && request.resource.data.aprovado == false;
+      allow update: if (logado() && request.auth.uid == uid
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['loja_id', 'aprovado']))
+                    || (logado() && (resource.data.loja_pedida == request.auth.uid || resource.data.loja_id == request.auth.uid)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['loja_id', 'aprovado'])
+                        && (request.resource.data.loja_id == request.auth.uid || request.resource.data.loja_id == null))
+                    || admin();
+      allow delete: if admin();
+    }
+
     match /lojas/{uid} {
       allow read: if resource.data.status == 'aprovado' || (logado() && request.auth.uid == uid) || admin();
       allow create: if logado() && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'password'
@@ -42,7 +57,8 @@ service cloud.firestore {
     match /pedidos/{id} {
       function p() { return get(/databases/$(database)/documents/produtos/$(request.resource.data.produto_id)).data; }
 
-      allow read: if logado() && (resource.data.cliente_uid == request.auth.uid || resource.data.loja_id == request.auth.uid || admin());
+      allow read: if logado() && (resource.data.cliente_uid == request.auth.uid || resource.data.loja_id == request.auth.uid
+                    || resource.data.get('entregador_uid', '') == request.auth.uid || admin());
 
       // cliente cria pedido "novo"; preço e entrega conferidos com o produto (não dá pra mandar valor falso)
       allow create: if logado()
@@ -52,6 +68,7 @@ service cloud.firestore {
         && p().loja_id == request.resource.data.loja_id
         && p().ativo == true
         && request.resource.data.total == p().preco * request.resource.data.qtd + p().entrega
+        && !request.resource.data.keys().hasAny(['telefone', 'entregador_uid'])
         && lojaAprovada(request.resource.data.loja_id);
 
       // cliente: só cancela antes de pagar ou envia comprovante
@@ -60,24 +77,46 @@ service cloud.firestore {
        || (resource.data.status in ['aceito', 'comprovante'] && request.resource.data.status == 'comprovante' && mudou(['status', 'comprovante', 'atualizado'])));
 
       // loja: avança o pedido dela pelos estados permitidos
+      function entregadorDaLoja() {
+        return !request.resource.data.keys().hasAny(['entregador_uid']) || request.resource.data.entregador_uid == null
+          || get(/databases/$(database)/documents/entregadores/$(request.resource.data.entregador_uid)).data.loja_id == request.auth.uid;
+      }
       allow update: if logado() && resource.data.loja_id == request.auth.uid
-        && mudou(['status', 'motivo', 'entregador', 'atualizado'])
+        && mudou(['status', 'motivo', 'entregador', 'entregador_uid', 'saiu_em', 'entregue_em', 'atualizado'])
+        && entregadorDaLoja()
         && (
           (resource.data.status == 'novo' && request.resource.data.status in ['aceito', 'recusado'])
        || (resource.data.status in ['aceito', 'comprovante'] && request.resource.data.status in ['pago', 'recusado'])
        || (resource.data.status == 'pago' && request.resource.data.status == 'saiu')
        || (resource.data.status == 'saiu' && request.resource.data.status == 'entregue'));
 
+      // entregador designado: só pode marcar como entregue
+      allow update: if logado() && resource.data.get('entregador_uid', '') == request.auth.uid
+        && resource.data.status == 'saiu' && request.resource.data.status == 'entregue'
+        && mudou(['status', 'entregue_em', 'atualizado']);
+
       allow update, delete: if admin();
+
+      // dados de contato do cliente: só cliente, loja e admin (o entregador NÃO lê)
+      match /privado/{d} {
+        function pp() { return get(/databases/$(database)/documents/pedidos/$(id)).data; }
+        allow read: if logado() && (pp().cliente_uid == request.auth.uid || pp().loja_id == request.auth.uid || admin());
+        allow create: if logado() && pp().cliente_uid == request.auth.uid && d == 'contato'
+          && request.resource.data.keys().hasOnly(['nome', 'telefone'])
+          && request.resource.data.telefone is string && request.resource.data.telefone.size() <= 20;
+        allow update, delete: if admin();
+      }
 
       // chat do pedido: só o cliente do pedido e a loja do pedido (e o admin) leem e escrevem
       match /mensagens/{m} {
         function ped() { return get(/databases/$(database)/documents/pedidos/$(id)).data; }
-        allow read: if logado() && (ped().cliente_uid == request.auth.uid || ped().loja_id == request.auth.uid || admin());
+        allow read: if logado() && (ped().cliente_uid == request.auth.uid || ped().loja_id == request.auth.uid
+                      || ped().get('entregador_uid', '') == request.auth.uid || admin());
         allow create: if logado()
           && request.resource.data.texto is string && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 600
           && ((request.resource.data.de == 'cliente' && ped().cliente_uid == request.auth.uid)
            || (request.resource.data.de == 'loja' && ped().loja_id == request.auth.uid)
+           || (request.resource.data.de == 'entregador' && ped().get('entregador_uid', '') == request.auth.uid)
            || (request.resource.data.de == 'admin' && admin()));
         allow update, delete: if false;
       }
