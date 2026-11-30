@@ -1,0 +1,73 @@
+rules_version = '2';
+// Regras de segurança do marketplace (cole em Firestore → Regras).
+// lojas/{uid}      : 1 loja por conta (id = uid do dono)
+// produtos/{id}    : loja_id = uid do dono
+// pedidos/{id}     : cliente_uid (login anônimo do cliente) + loja_id
+// admins/{uid}     : quem é admin (criar à mão no console)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    function admin() { return logado() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function loja(id) { return get(/databases/$(database)/documents/lojas/$(id)).data; }
+    function lojaAprovada(id) { return exists(/databases/$(database)/documents/lojas/$(id)) && loja(id).status == 'aprovado'; }
+    function mudou(campos) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos); }
+
+    match /admins/{uid} {
+      allow read: if logado() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /lojas/{uid} {
+      allow read: if resource.data.status == 'aprovado' || (logado() && request.auth.uid == uid) || admin();
+      allow create: if logado() && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'password'
+                    && request.resource.data.status == 'pendente';
+      // dono edita os dados da loja, mas não o status de aprovação
+      allow update: if (logado() && request.auth.uid == uid && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']))
+                    || admin();
+      allow delete: if admin();
+    }
+
+    match /produtos/{id} {
+      allow read: if true;
+      allow create: if logado() && request.resource.data.loja_id == request.auth.uid && lojaAprovada(request.auth.uid)
+                    && request.resource.data.preco is int && request.resource.data.preco > 0
+                    && request.resource.data.entrega is int && request.resource.data.entrega >= 0;
+      allow update: if (logado() && resource.data.loja_id == request.auth.uid && request.resource.data.loja_id == request.auth.uid
+                    && request.resource.data.preco is int && request.resource.data.preco > 0) || admin();
+      allow delete: if (logado() && resource.data.loja_id == request.auth.uid) || admin();
+    }
+
+    match /pedidos/{id} {
+      function p() { return get(/databases/$(database)/documents/produtos/$(request.resource.data.produto_id)).data; }
+
+      allow read: if logado() && (resource.data.cliente_uid == request.auth.uid || resource.data.loja_id == request.auth.uid || admin());
+
+      // cliente cria pedido "novo"; preço e entrega conferidos com o produto (não dá pra mandar valor falso)
+      allow create: if logado()
+        && request.resource.data.cliente_uid == request.auth.uid
+        && request.resource.data.status == 'novo'
+        && request.resource.data.qtd is int && request.resource.data.qtd >= 1 && request.resource.data.qtd <= 20
+        && p().loja_id == request.resource.data.loja_id
+        && p().ativo == true
+        && request.resource.data.total == p().preco * request.resource.data.qtd + p().entrega
+        && lojaAprovada(request.resource.data.loja_id);
+
+      // cliente: só cancela antes de pagar ou envia comprovante
+      allow update: if logado() && resource.data.cliente_uid == request.auth.uid && (
+          (resource.data.status in ['novo', 'aceito'] && request.resource.data.status == 'cancelado' && mudou(['status', 'atualizado']))
+       || (resource.data.status in ['aceito', 'comprovante'] && request.resource.data.status == 'comprovante' && mudou(['status', 'comprovante', 'atualizado'])));
+
+      // loja: avança o pedido dela pelos estados permitidos
+      allow update: if logado() && resource.data.loja_id == request.auth.uid
+        && mudou(['status', 'motivo', 'entregador', 'atualizado'])
+        && (
+          (resource.data.status == 'novo' && request.resource.data.status in ['aceito', 'recusado'])
+       || (resource.data.status in ['aceito', 'comprovante'] && request.resource.data.status in ['pago', 'recusado'])
+       || (resource.data.status == 'pago' && request.resource.data.status == 'saiu')
+       || (resource.data.status == 'saiu' && request.resource.data.status == 'entregue'));
+
+      allow update, delete: if admin();
+    }
+  }
+}

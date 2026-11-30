@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin</title><meta name="robots" content="noindex"><link rel="stylesheet" href="painel.css"></head>
+<body>
+<header><div class="hw"><a class="logo" href="./">Vitrine</a><span class="small" style="color:#bdb6ad">administração</span><span class="sp"></span>
+<span id="quem" class="small" style="color:#bdb6ad"></span><a href="#" class="l" id="sair" hidden>Sair</a></div></header>
+<main id="app"><div class="box mut">Carregando…</div></main>
+<script type="module">
+import { initFirebase, brl, esc, STATUS } from './fb.js';
+const $ = s => document.querySelector(s), app = $('#app');
+const fb = await initFirebase();
+if (!fb) { app.innerHTML = '<div class="box aviso">Firebase ainda não configurado.</div>'; throw 0; }
+const { auth, db, A, F } = fb;
+let lojas = [], pedidos = [], aba = 'lojas', unsub = [];
+$('#sair').onclick = e => { e.preventDefault(); A.signOut(auth); };
+
+A.onAuthStateChanged(auth, async u => {
+  unsub.forEach(f => f()); unsub = [];
+  if (!u || u.isAnonymous) { $('#sair').hidden = true; return login(); }
+  $('#quem').textContent = u.email; $('#sair').hidden = false;
+  const ad = await F.getDoc(F.doc(db, 'admins', u.uid)).catch(() => null);
+  if (!ad?.exists()) return app.innerHTML = `<div class="box" style="max-width:520px;margin:20px auto"><h2>Sem permissão de admin</h2>
+    <p class="mut small">Pra virar admin, no Console do Firebase → Firestore, crie a coleção <b>admins</b> com um documento de ID:</p><p class="copia" style="font-family:monospace;background:#f1eee9;padding:10px;border-radius:8px">${esc(u.uid)}</p></div>`;
+  unsub.push(F.onSnapshot(F.collection(db, 'lojas'), s => { lojas = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }));
+  unsub.push(F.onSnapshot(F.collection(db, 'pedidos'), s => {
+    pedidos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.criado?.seconds || 9e9) - (a.criado?.seconds || 9e9)); render(); }));
+});
+function login(err = '') {
+  app.innerHTML = `<div class="box" style="max-width:400px;margin:30px auto"><h2>Admin</h2>${err ? `<p class="erro">${esc(err)}</p>` : ''}
+  <label>E-mail</label><input id="em" type="email"><label>Senha</label><input id="se" type="password"><button id="ok" style="margin-top:12px">Entrar</button></div>`;
+  $('#ok').onclick = () => A.signInWithEmailAndPassword(auth, $('#em').value.trim(), $('#se').value).catch(e => login('E-mail ou senha incorretos.'));
+}
+function render() {
+  const pagos = pedidos.filter(p => ['pago', 'saiu', 'entregue'].includes(p.status));
+  const pend = lojas.filter(l => l.status === 'pendente');
+  app.innerHTML = `<h2>Administração</h2>
+  <div class="kpis"><div class="kpi"><span>Lojas ativas</span><b>${lojas.filter(l => l.status === 'aprovado').length}</b></div>
+  <div class="kpi"><span>Aguardando aprovação</span><b>${pend.length}</b></div><div class="kpi"><span>Pedidos pagos</span><b>${pagos.length}</b></div>
+  <div class="kpi"><span>Movimentado</span><b>${brl(pagos.reduce((a, p) => a + p.total, 0))}</b></div></div>
+  <div class="tabs">${[['lojas', `Lojas (${lojas.length})`], ['pedidos', `Pedidos (${pedidos.length})`]].map(([k, v]) => `<button data-aba="${k}" class="${aba === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+  <div id="c"></div>`;
+  app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
+  const c = $('#c');
+  if (aba === 'lojas') c.innerHTML = lojas.sort((a, b) => (a.status === 'pendente' ? -1 : 1)).map(l => `<div class="ped"><div class="row" style="justify-content:space-between">
+    <div class="row">${l.logo ? `<img src="${l.logo}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">` : ''}<div><h3>${esc(l.nome)}</h3>
+    <span class="small mut">${esc(l.cidade)} · resp.: ${esc(l.responsavel)} · ${esc(l.telefone || '')} · PIX ${esc(l.chave_pix)}</span></div></div>
+    <span class="st ${l.status}">${l.status}</span></div>
+    <p class="small mut">${l.aberta ? 'aberta' : 'fechada'} · entregador ${l.entregador_online ? 'online' : 'offline'} · ${pedidos.filter(p => p.loja_id === l.id).length} pedidos</p>
+    <div class="acoes">${l.status !== 'aprovado' ? `<button class="sm ok" data-l="${l.id}" data-s="aprovado">Aprovar</button>` : `<button class="sm sec" data-l="${l.id}" data-s="suspenso">Suspender</button>`}
+    ${l.status === 'pendente' ? `<button class="sm sec" data-l="${l.id}" data-s="reprovado">Reprovar</button>` : ''}</div></div>`).join('') || '<div class="box mut">Nenhuma loja.</div>';
+  if (aba === 'pedidos') c.innerHTML = `<div class="box"><table><tr><th>Quando</th><th>Loja</th><th>Pedido</th><th>Cliente</th><th>Total</th><th>Status</th><th></th></tr>
+    ${pedidos.map(p => `<tr><td class="small">${p.criado?.toDate?.().toLocaleString('pt-BR') || ''}</td><td>${esc(lojas.find(l => l.id === p.loja_id)?.nome || '')}</td>
+    <td>${p.qtd}× ${esc(p.produto_titulo)}</td><td>${esc(p.nome)}<br><span class="small mut">${esc(p.telefone)}</span></td><td>${brl(p.total)}</td>
+    <td><span class="st ${p.status}">${STATUS[p.status]}</span></td><td>${!['entregue', 'cancelado', 'recusado'].includes(p.status) ? `<button class="sm sec" data-cancel="${p.id}">Cancelar</button>` : ''}</td></tr>`).join('')
+    || '<tr><td class="mut">Nenhum pedido.</td></tr>'}</table></div>`;
+  c.querySelectorAll('[data-l]').forEach(b => b.onclick = () => {
+    const m = b.dataset.s === 'aprovado' ? null : prompt('Motivo:', ''); if (m === null && b.dataset.s !== 'aprovado') return;
+    F.updateDoc(F.doc(db, 'lojas', b.dataset.l), { status: b.dataset.s, motivo: m || '' }).catch(e => alert(e.message)); });
+  c.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => confirm('Cancelar pedido?') &&
+    F.updateDoc(F.doc(db, 'pedidos', b.dataset.cancel), { status: 'cancelado', atualizado: F.serverTimestamp() }));
+}
+</script>
+</body></html>

@@ -97,6 +97,11 @@ input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px soli
  .benef{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.benef div{padding:10px 12px}
  .hw .cta{display:none}.st-ent{font-size:12px;padding:6px 10px}
 }
+.etapas{display:flex;justify-content:space-between;margin:16px 0 4px;position:relative}.etapas::before{content:"";position:absolute;left:8%;right:8%;top:8px;height:3px;background:var(--line)}
+.etapas div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;color:var(--mut);position:relative;flex:1}
+.etapas i{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--line)}.etapas div.ok i{background:var(--ok);border-color:var(--ok)}.etapas div.ok{color:#14643f;font-weight:600}
+.okmsg{background:#ecf8f2;border:1px solid #bfe6d5;color:#14643f;padding:10px 12px;border-radius:10px;font-size:14px}
+.loja .ent-card{margin-top:2px}
 </style>
 </head>
 <body>
@@ -104,6 +109,7 @@ input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px soli
 <header><div class="hw"><a class="logo" href="#" id="logo">Vitrine</a>
 <div class="busca"><input id="busca" placeholder="Buscar produto ou loja" oninput="renderGrid()"></div>
 <span class="st-ent off" id="stEnt"><i></i><span>Verificando entrega…</span></span>
+<a href="#" id="meusPed" class="btn sec" style="padding:8px 14px" hidden>Meus pedidos</a>
 <a class="btn cta" href="#produtos" style="padding:9px 16px">Ver produtos</a></div></header>
 <main>
 <section class="slider" id="slider"><div class="slides" id="slides"></div>
@@ -121,166 +127,196 @@ input,textarea,select{width:100%;padding:11px;border-radius:10px;border:1px soli
 
 <div class="modal" id="modal" onclick="if(event.target===this)fechar()"><div class="mbox" id="mbox"></div></div>
 
-<script>
-let D = null;
-const brl = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-// ---------- PIX BR Code (padrão BACEN) ----------
-const emv = (id, v) => id + String(v.length).padStart(2, '0') + v;
-function crc16(s) {
-  let crc = 0xFFFF;
-  for (const b of new TextEncoder().encode(s)) {
-    crc ^= b << 8;
-    for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-const ascii = (t, n) => (t.normalize('NFKD').replace(/[^\x20-\x7E]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, n) || 'LOJA');
-function pixPayload(chave, nome, cidade, valor, txid) {
-  const c = emv('00', '01') + emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', chave)) + emv('52', '0000') + emv('53', '986')
-    + emv('54', valor.toFixed(2)) + emv('58', 'BR') + emv('59', ascii(nome, 25)) + emv('60', ascii(cidade, 15))
-    + emv('62', emv('05', txid.replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***')) + '6304';
-  return c + crc16(c);
-}
+<script type="module">
+import { initFirebase, brl, esc, pixPayload, comprimir, statusPorHorario, statusDaLoja, STATUS } from './fb.js';
+const $ = s => document.querySelector(s);
+let D = { config: {}, lojas: {}, produtos: [] };   // preços SEMPRE em centavos
+let fb = null, atual = null, ultimoPedido = '', unsubPedido = null;
 
 // ---------- status de entrega ----------
-const DIAS = ['dom','seg','ter','qua','qui','sex','sab'];
-function agoraLocal(fuso) {
-  const f = new Intl.DateTimeFormat('en-US', {timeZone: fuso, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
-  const parts = Object.fromEntries(f.formatToParts(new Date()).map(x => [x.type, x.value]));
-  const dia = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(parts.weekday);
-  return {dia, min: (+parts.hour % 24) * 60 + (+parts.minute)};
-}
-const toMin = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
-function statusEntrega() {
-  const e = D.config.entrega || {}; const tempo = e.tempo_min || 30;
-  if (e.forcar === true) return {on: true, txt: `Entregador online · ~${tempo} min`, curto: `Entrega agora · ~${tempo} min`};
-  const {dia, min} = agoraLocal(e.fuso || 'America/Campo_Grande');
-  const faixas = d => (e.horarios?.[DIAS[d]] || []).map(f => f.split('-').map(toMin)).map(([a, b]) => [a, b === 0 ? 1440 : b]);
-  if (e.forcar !== false && faixas(dia).some(([a, b]) => min >= a && min < b))
-    return {on: true, txt: `Entregador online · ~${tempo} min`, curto: `Entrega agora · ~${tempo} min`};
-  // próximo horário
-  for (let k = 0; k < 8; k++) {
-    const d = (dia + k) % 7;
-    const prox = faixas(d).map(([a]) => a).filter(a => k > 0 || a > min).sort((x, y) => x - y)[0];
-    if (prox !== undefined) {
-      const hh = String(Math.floor(prox / 60)).padStart(2, '0') + ':' + String(prox % 60).padStart(2, '0');
-      const quando = k === 0 ? `hoje às ${hh}` : k === 1 ? `amanhã às ${hh}` : `${DIAS[d]} às ${hh}`;
-      return {on: false, txt: `Sem entregador agora · volta ${quando}`, curto: `Entrega ${quando}`, quando};
-    }
-  }
-  return {on: false, txt: 'Entregas pausadas no momento', curto: 'Entregas pausadas', quando: 'em breve'};
+const statusDe = p => fb ? statusDaLoja(D.lojas[p.loja], D.config.entrega?.tempo_min) : statusPorHorario(D.config.entrega);
+function statusGeral() {
+  if (!fb) return statusPorHorario(D.config.entrega);
+  const ls = Object.values(D.lojas), on = ls.filter(l => l.aberta && l.entregador_online);
+  if (on.length) return { on: true, txt: on.length === ls.length ? 'Entregador online' : `${on.length} de ${ls.length} lojas entregando agora` };
+  return { on: false, txt: ls.some(l => l.aberta) ? 'Sem entregador agora' : 'Lojas fechadas agora' };
 }
 function atualizaStatus() {
-  const st = statusEntrega(), el = document.getElementById('stEnt');
+  const st = statusGeral(), el = $('#stEnt');
   el.className = 'st-ent' + (st.on ? '' : ' off'); el.querySelector('span').textContent = st.txt;
-  document.querySelectorAll('.ent-card').forEach(x => { x.className = 'ent-card' + (st.on ? '' : ' off'); x.querySelector('span').textContent = st.curto; });
-  return st;
+  document.querySelectorAll('.ent-card').forEach(x => { const p = D.produtos.find(y => y.id === x.dataset.p); if (!p) return;
+    const s = statusDe(p); x.className = 'ent-card' + (s.on ? '' : ' off'); x.querySelector('span').textContent = s.curto; });
 }
 
 // ---------- render ----------
 function card(p) {
-  const l = D.lojas[p.loja];
-  return `<div class="card" onclick="abrir(${p.id})"><div class="img"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}" loading="lazy">
+  const l = D.lojas[p.loja] || {};
+  return `<div class="card" onclick="abrir('${p.id}')"><div class="img">${p.foto ? `<img src="${esc(p.foto)}" alt="${esc(p.titulo)}" loading="lazy">` : ''}
   <span class="badge">${p.maior18 ? 'Bebidas · 18+' : esc(p.categoria)}</span></div>
-  <div class="b"><span class="t">${esc(p.titulo)}</span><span class="mut small">${esc(l.nome)}</span><div class="price">${brl(p.preco)}</div><div class="ent-card off"><i></i><span></span></div></div></div>`;
+  <div class="b"><span class="t">${esc(p.titulo)}</span><span class="mut small">${esc(l.nome)}</span><div class="price">${brl(p.preco)}</div>
+  <div class="ent-card off" data-p="${p.id}"><i></i><span></span></div></div></div>`;
 }
 function renderGrid() {
-  const q = document.getElementById('busca').value.toLowerCase().trim();
-  const itens = D.produtos.filter(p => !q || (p.titulo + ' ' + p.descricao + ' ' + D.lojas[p.loja].nome).toLowerCase().includes(q));
-  document.getElementById('grid').innerHTML = itens.map(card).join('') || '<p class="mut">Nada encontrado.</p>';
-  document.getElementById('nitens').textContent = itens.length + (itens.length === 1 ? ' item' : ' itens');
+  const q = $('#busca').value.toLowerCase().trim();
+  const itens = D.produtos.filter(p => !q || (p.titulo + ' ' + p.descricao + ' ' + (D.lojas[p.loja]?.nome || '')).toLowerCase().includes(q));
+  $('#grid').innerHTML = itens.map(card).join('') || '<p class="mut">Nada encontrado.</p>';
+  $('#nitens').textContent = itens.length + (itens.length === 1 ? ' item' : ' itens');
   atualizaStatus();
 }
 function renderSlides() {
   const c = D.config;
   let h = `<div class="slide"><div><span class="eyebrow">${esc(c.cidade)}</span><h1>${esc(c.banner_titulo)}</h1><p>${esc(c.banner_sub)}</p>
     <div class="s-btns"><a class="btn" href="#produtos">Ver produtos</a></div></div><div class="s-art"><div class="blob"></div><div class="blob b2"></div></div></div>`;
-  for (const p of D.produtos.slice(0, 5)) {
-    h += `<div class="slide"><div><span class="eyebrow">${esc(D.lojas[p.loja].nome)}</span><h2>${esc(p.titulo)}</h2>
+  for (const p of [...D.produtos].sort((a, b) => b.preco - a.preco).slice(0, 5)) {
+    h += `<div class="slide"><div><span class="eyebrow">${esc(D.lojas[p.loja]?.nome)}</span><h2>${esc(p.titulo)}</h2>
       <p>${esc(p.descricao.split('\n')[0])}</p><div class="s-price">${brl(p.preco)}</div>
-      <div class="s-btns"><button class="btn" onclick="abrir(${p.id})">Comprar agora</button></div></div>
-      <div class="s-img" onclick="abrir(${p.id})"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}"></div></div>`;
+      <div class="s-btns"><button class="btn" onclick="abrir('${p.id}')">Comprar agora</button></div></div>
+      <div class="s-img" onclick="abrir('${p.id}')">${p.foto ? `<img src="${esc(p.foto)}" alt="${esc(p.titulo)}">` : ''}</div></div>`;
   }
-  document.getElementById('slides').innerHTML = h;
+  $('#slides').innerHTML = h; sl.init();
+}
+function renderLojas() {
+  $('#lojas').innerHTML = Object.entries(D.lojas).map(([id, l]) => { const s = fb ? statusDaLoja(l) : statusPorHorario(D.config.entrega);
+    return `<div class="loja">${l.logo ? `<img src="${esc(l.logo)}" alt="">` : ''}<div><b>${esc(l.nome)}</b>
+    <span class="mut small">${esc(l.cidade)} · ${D.produtos.filter(p => p.loja === id).length} produto(s)</span>
+    <span class="ent-card ${s.on ? '' : 'off'}"><i></i><span>${esc(s.txt)}</span></span></div></div>`; }).join('');
 }
 const sl = (() => {
-  let i = 0, n = 0, t;
-  const box = () => document.getElementById('slides'), dots = () => document.getElementById('dots');
+  let i = 0, n = 0, t, ligado = false;
+  const box = () => $('#slides'), dots = () => $('#dots');
   function init() {
-    n = box().children.length; dots().innerHTML = '';
+    n = box().children.length; i = Math.min(i, n - 1); dots().innerHTML = '';
     for (let k = 0; k < n; k++) { const d = document.createElement('button'); d.setAttribute('aria-label', 'Slide ' + (k + 1)); d.onclick = () => go(k - i); dots().appendChild(d); }
-    let x0 = null;
-    box().addEventListener('touchstart', e => x0 = e.touches[0].clientX, {passive: true});
-    box().addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null; });
-    const r = document.getElementById('slider'); r.onmouseenter = () => clearInterval(t); r.onmouseleave = restart;
-    document.addEventListener('visibilitychange', () => document.hidden ? clearInterval(t) : restart());
+    if (!ligado) { ligado = true; let x0 = null;
+      box().addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+      box().addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null; });
+      const r = $('#slider'); r.onmouseenter = () => clearInterval(t); r.onmouseleave = restart;
+      document.addEventListener('visibilitychange', () => document.hidden ? clearInterval(t) : restart()); }
     show();
   }
   function show() { box().style.transform = `translateX(${-i * 100}%)`; [...dots().children].forEach((d, k) => d.classList.toggle('on', k === i)); restart(); }
   function go(s) { i = (i + s + n) % n; show(); }
   function restart() { clearInterval(t); t = setInterval(() => go(1), 5500); }
-  return {init, go};
+  return { init, go };
 })();
 
 // ---------- produto / checkout ----------
-let atual = null;
-function fechar() { document.getElementById('modal').classList.remove('on'); document.body.style.overflow = ''; history.replaceState(null, '', ' '); }
+function fechar() { $('#modal').classList.remove('on'); document.body.style.overflow = ''; history.replaceState(null, '', ' ');
+  if (unsubPedido) { unsubPedido(); unsubPedido = null; } }
+function abrirModal(html) { $('#mbox').innerHTML = `<button class="fechar" onclick="fechar()" aria-label="Fechar">&times;</button>` + html;
+  $('#modal').classList.add('on'); document.body.style.overflow = 'hidden'; }
 function abrir(id) {
-  const p = D.produtos.find(x => x.id === id); if (!p) return; atual = p;
-  const l = D.lojas[p.loja];
-  document.getElementById('mbox').innerHTML = `<button class="fechar" onclick="fechar()" aria-label="Fechar">&times;</button>
-  <div class="pgrid"><img src="${esc(p.foto)}" alt="${esc(p.titulo)}"><div class="pinfo">
+  const p = D.produtos.find(x => x.id === String(id)); if (!p) return; atual = p;
+  const l = D.lojas[p.loja] || {}, st = statusDe(p);
+  const podeComprar = !fb || (l.aberta);
+  abrirModal(`<div class="pgrid">${p.foto ? `<img src="${esc(p.foto)}" alt="${esc(p.titulo)}">` : '<div></div>'}<div class="pinfo">
   <div class="mut small">${esc(l.nome)} · ${esc(l.cidade)}</div><h2>${esc(p.titulo)}</h2><div class="price" style="font-size:28px">${brl(p.preco)}</div>
   <p style="white-space:pre-line">${esc(p.descricao)}</p>
-  ${(() => { const st = statusEntrega(); return st.on
-     ? `<div class="ent-box"><b>●</b> ${esc(st.txt)}. Pagou, saiu.</div>`
-     : `<div class="ent-box off"><b>●</b> ${esc(st.txt)}. Seu pedido entra na fila e sai ${esc(st.quando || 'no próximo horário')}.</div>`; })()}
-  <form id="fcomp" onsubmit="return gerar(event)">
+  <div class="ent-box ${st.on ? '' : 'off'}"><b>●</b> ${esc(st.txt)}${st.on ? '' : (fb ? '. A loja aceita o pedido assim que tiver entregador.' : `. Seu pedido sai ${esc(st.quando || 'no próximo horário')}.`)}</div>
+  ${podeComprar ? `<form id="fcomp" onsubmit="return gerar(event)">
   <label>Quantidade</label><input type="number" id="qtd" min="1" max="20" value="1" oninput="tot()">
-  <label>Seu nome</label><input id="nome" required>
-  <label>Endereço completo (rua, número, bairro)</label><textarea id="end" rows="2" required></textarea>
-  <label>Telefone / WhatsApp</label><input id="tel" required placeholder="(67) 9....">
+  <label>Seu nome</label><input id="nome" required maxlength="60">
+  <label>Endereço completo (rua, número, bairro)</label><textarea id="end" rows="2" required maxlength="300"></textarea>
+  <label>Telefone / WhatsApp</label><input id="tel" required maxlength="20" placeholder="(67) 9....">
   ${p.maior18 ? `<p class="aviso" style="margin-top:12px">Bebida alcoólica: venda proibida para menores de 18 anos. O entregador confere documento com foto.</p>
   <label class="check"><input type="checkbox" id="m18" required> Tenho 18 anos ou mais e vou apresentar documento na entrega.</label>` : ''}
   <table class="resumo"><tr><td>Produtos</td><td id="r1" style="text-align:right"></td></tr><tr><td>Entrega (motoboy)</td><td style="text-align:right">${brl(p.entrega)}</td></tr>
   <tr class="tot"><td>Total</td><td id="r3" style="text-align:right"></td></tr></table>
-  <button class="btn big" style="margin-top:14px">Gerar PIX</button></form><div id="pagar"></div></div></div>`;
-  document.getElementById('modal').classList.add('on'); document.body.style.overflow = 'hidden'; tot();
-  history.replaceState(null, '', '#p' + id);
+  <button class="btn big" style="margin-top:14px" id="bEnviar">${fb ? 'Enviar pedido para a loja' : 'Gerar PIX'}</button></form>` : '<p class="erro">Loja fechada agora. Volte mais tarde.</p>'}
+  <div id="pagar"></div></div></div>`);
+  if (podeComprar) tot();
+  history.replaceState(null, '', '#p' + p.id);
 }
 function tot() {
-  const q = Math.max(1, Math.min(20, +document.getElementById('qtd').value || 1));
-  document.getElementById('r1').textContent = brl(atual.preco * q); document.getElementById('r3').textContent = brl(atual.preco * q + atual.entrega);
+  const q = Math.max(1, Math.min(20, +$('#qtd').value || 1));
+  $('#r1').textContent = brl(atual.preco * q); $('#r3').textContent = brl(atual.preco * q + atual.entrega);
 }
-function gerar(e) {
-  e.preventDefault();
-  const p = atual, l = D.lojas[p.loja], c = D.config;
-  const q = Math.max(1, Math.min(20, +document.getElementById('qtd').value || 1));
-  const total = Math.round((p.preco * q + p.entrega) * 100) / 100;
-  const pedido = 'P' + Date.now().toString(36).toUpperCase();
-  const payload = pixPayload(l.chave_pix, l.nome, l.cidade, total, pedido);
-  const nome = document.getElementById('nome').value, end = document.getElementById('end').value, tel = document.getElementById('tel').value;
-  const msg = `*Pedido ${pedido}*\n${q}x ${p.titulo}\nLoja: ${l.nome}\nTotal: ${brl(total)} (entrega inclusa)\n\nNome: ${nome}\nEndereço: ${end}\nTelefone: ${tel}`
-    + (p.maior18 ? '\nDeclaro ter 18+ e apresento documento na entrega.' : '') + '\nEntrega: ' + statusEntrega().curto + '\n\nSegue o comprovante do PIX:';
-  const wa = c.whatsapp ? `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(msg)}` : '';
-  document.getElementById('fcomp').style.display = 'none';
-  document.getElementById('pagar').innerHTML = `<h3 style="margin-top:6px">Pague ${brl(total)} com PIX</h3>
-  ${c.demonstracao ? '<p class="erro">Demonstração: chave PIX fictícia, não pague.</p>' : ''}
+function blocoPix(l, total, ref) {
+  const payload = pixPayload(l.chave_pix, l.nome, l.cidade, total, ref);
+  setTimeout(() => { const q = $('#qr'); if (q && !q.children.length) new QRCode(q, { text: payload, width: 400, height: 400, correctLevel: QRCode.CorrectLevel.M }); }, 0);
+  return `<h3 style="margin-top:6px">Pague ${brl(total)} com PIX</h3>
+  ${D.config.demonstracao ? '<p class="erro">Demonstração: chave PIX fictícia, não pague.</p>' : ''}
   <div class="pix"><div id="qr"></div><div><p class="mut small" style="margin-top:0">App do banco → PIX → <b>Pix Copia e Cola</b> (ou leia o QR). O valor já vem preenchido.</p>
-  <div class="copia" id="cc">${esc(payload)}</div><button class="btn sec" style="margin-top:8px" onclick="navigator.clipboard.writeText(document.getElementById('cc').innerText);this.textContent='Copiado!'">Copiar código PIX</button></div></div>
-  ${c.tawk ? `<button class="btn big" style="margin-top:14px" onclick="chatPedido()">Enviar pedido e comprovante pelo chat</button>` : ''}
-  ${wa ? `<a class="btn wa big" style="margin-top:10px" target="_blank" href="${wa}">Enviar pelo WhatsApp</a>` : ''}
-  ${!c.tawk && !wa ? '<p class="aviso" style="margin-top:14px">Chat ainda não configurado (campo "tawk" no produtos.json).</p>' : ''}
-  <p class="mut small">Pedido <b>${pedido}</b>. Depois de pagar, envie o comprovante para confirmarmos e despacharmos o motoboy.</p>`;
-  ultimoPedido = msg.replace(/\*/g, '');
-  new QRCode(document.getElementById('qr'), {text: payload, width: 400, height: 400, correctLevel: QRCode.CorrectLevel.M});
+  <div class="copia" id="cc">${esc(payload)}</div><button type="button" class="btn sec" style="margin-top:8px" onclick="navigator.clipboard.writeText(document.getElementById('cc').innerText);this.textContent='Copiado!'">Copiar código PIX</button></div></div>`;
+}
+async function gerar(e) {
+  e.preventDefault();
+  const p = atual, l = D.lojas[p.loja];
+  const q = Math.max(1, Math.min(20, +$('#qtd').value || 1)), total = p.preco * q + p.entrega;
+  const nome = $('#nome').value.trim(), end = $('#end').value.trim(), tel = $('#tel').value.trim();
+  if (!fb) {   // modo estático: PIX direto + chat/WhatsApp
+    const ref = 'P' + Date.now().toString(36).toUpperCase();
+    const msg = `*Pedido ${ref}*\n${q}x ${p.titulo}\nLoja: ${l.nome}\nTotal: ${brl(total)} (entrega inclusa)\n\nNome: ${nome}\nEndereço: ${end}\nTelefone: ${tel}`
+      + (p.maior18 ? '\nDeclaro ter 18+ e apresento documento na entrega.' : '') + '\nEntrega: ' + statusDe(p).curto + '\n\nSegue o comprovante do PIX:';
+    ultimoPedido = msg.replace(/\*/g, '');
+    const wa = D.config.whatsapp ? `https://wa.me/${D.config.whatsapp}?text=${encodeURIComponent(msg)}` : '';
+    $('#fcomp').style.display = 'none';
+    $('#pagar').innerHTML = blocoPix(l, total, ref)
+      + (D.config.tawk ? `<button class="btn big" style="margin-top:14px" onclick="chatPedido()">Enviar pedido e comprovante pelo chat</button>` : '')
+      + (wa ? `<a class="btn wa big" style="margin-top:10px" target="_blank" href="${wa}">Enviar pelo WhatsApp</a>` : '')
+      + `<p class="mut small">Pedido <b>${ref}</b>. Depois de pagar, envie o comprovante.</p>`;
+    return false;
+  }
+  // modo Firebase: cria o pedido e acompanha em tempo real
+  $('#bEnviar').disabled = true; $('#bEnviar').textContent = 'Enviando…';
+  try {
+    if (!fb.auth.currentUser) await fb.A.signInAnonymously(fb.auth);
+    const ref = await fb.F.addDoc(fb.F.collection(fb.db, 'pedidos'), {
+      produto_id: p.id, produto_titulo: p.titulo, loja_id: p.loja, qtd: q, entrega: p.entrega, total, nome, endereco: end, telefone: tel,
+      maior18: !!p.maior18, cliente_uid: fb.auth.currentUser.uid, status: 'novo', criado: fb.F.serverTimestamp() });
+    const meus = JSON.parse(localStorage.getItem('meusPedidos') || '[]'); meus.unshift(ref.id); localStorage.setItem('meusPedidos', JSON.stringify(meus.slice(0, 30)));
+    $('#meusPed').hidden = false;
+    acompanhar(ref.id);
+  } catch (er) { $('#bEnviar').disabled = false; $('#bEnviar').textContent = 'Enviar pedido para a loja';
+    $('#pagar').innerHTML = `<p class="erro">Não foi possível enviar: ${esc(er.message)}</p>`; }
   return false;
+}
+const ETAPAS = ['novo', 'aceito', 'pago', 'saiu', 'entregue'];
+function acompanhar(id) {
+  if (unsubPedido) unsubPedido();
+  abrirModal(`<div class="pinfo" id="acomp"><p class="mut">Carregando pedido…</p></div>`);
+  history.replaceState(null, '', '#pedido-' + id);
+  unsubPedido = fb.F.onSnapshot(fb.F.doc(fb.db, 'pedidos', id), s => {
+    if (!s.exists()) return $('#acomp').innerHTML = '<p class="erro">Pedido não encontrado.</p>';
+    const p = s.data(), l = D.lojas[p.loja_id] || {};
+    const idx = ETAPAS.indexOf(p.status === 'comprovante' ? 'aceito' : p.status);
+    const barra = `<div class="etapas">${ETAPAS.map((e, k) => `<div class="${k <= idx ? 'ok' : ''}"><i></i><span>${{ novo: 'Enviado', aceito: 'Aceito', pago: 'Pago', saiu: 'A caminho', entregue: 'Entregue' }[e]}</span></div>`).join('')}</div>`;
+    let corpo = '';
+    if (p.status === 'novo') corpo = `<div class="ent-box off"><b>●</b> Aguardando ${esc(l.nome || 'a loja')} aceitar. Não pague ainda: o PIX aparece aqui quando a loja aceitar.</div>
+      <button class="btn sec" onclick="cancelarPedido('${id}')">Cancelar pedido</button>`;
+    if (p.status === 'aceito' || p.status === 'comprovante') corpo = blocoPix(l, p.total, 'PED' + id.slice(0, 8))
+      + (p.status === 'comprovante' ? '<p class="okmsg" style="margin-top:12px">Comprovante enviado. Aguardando a loja confirmar.</p>' : '')
+      + `<label style="margin-top:14px">${p.status === 'comprovante' ? 'Reenviar' : 'Enviar'} comprovante (foto/print)</label><input type="file" accept="image/*" onchange="enviarComp('${id}', this)">
+      ${p.status === 'aceito' ? `<button class="btn sec" style="margin-top:10px" onclick="cancelarPedido('${id}')">Cancelar pedido</button>` : ''}`;
+    if (p.status === 'pago') corpo = '<div class="ent-box"><b>●</b> Pagamento confirmado! A loja está preparando seu pedido.</div>';
+    if (p.status === 'saiu') corpo = `<div class="ent-box"><b>●</b> Saiu pra entrega${p.entregador ? ` com ${esc(p.entregador)}` : ''}! ${p.maior18 ? 'Tenha um documento com foto em mãos.' : ''}</div>`;
+    if (p.status === 'entregue') corpo = '<div class="ent-box"><b>●</b> Entregue. Obrigado pela compra!</div>';
+    if (p.status === 'recusado') corpo = `<p class="erro">A loja recusou o pedido${p.motivo ? ': ' + esc(p.motivo) : ''}. Se você já pagou, fale com a loja.</p>`;
+    if (p.status === 'cancelado') corpo = '<p class="erro">Pedido cancelado.</p>';
+    $('#acomp').innerHTML = `<div class="mut small">Pedido #${id.slice(0, 8).toUpperCase()} · ${esc(l.nome || '')}</div><h2>${p.qtd}× ${esc(p.produto_titulo)}</h2>
+      <div class="price">${brl(p.total)} <span class="mut small" style="font-weight:400">(entrega inclusa)</span></div>
+      ${['recusado', 'cancelado'].includes(p.status) ? '' : barra}<div style="margin-top:12px">${corpo}</div>`;
+  }, e => $('#acomp').innerHTML = `<p class="erro">${esc(e.message)}</p>`);
+}
+async function enviarComp(id, inp) {
+  if (!inp.files[0]) return; inp.disabled = true;
+  try { const url = await comprimir(inp.files[0], 1000, .7);
+    await fb.F.updateDoc(fb.F.doc(fb.db, 'pedidos', id), { status: 'comprovante', comprovante: url, atualizado: fb.F.serverTimestamp() });
+  } catch (e) { alert('Não foi possível enviar: ' + e.message); inp.disabled = false; }
+}
+function cancelarPedido(id) { if (confirm('Cancelar este pedido?')) fb.F.updateDoc(fb.F.doc(fb.db, 'pedidos', id), { status: 'cancelado', atualizado: fb.F.serverTimestamp() }).catch(e => alert(e.message)); }
+async function meusPedidos(e) {
+  e?.preventDefault();
+  const ids = JSON.parse(localStorage.getItem('meusPedidos') || '[]');
+  if (!ids.length) return abrirModal('<div class="pinfo"><h2>Meus pedidos</h2><p class="mut">Nenhum pedido neste aparelho.</p></div>');
+  if (!fb.auth.currentUser) await fb.A.signInAnonymously(fb.auth);
+  const docs = await Promise.all(ids.map(id => fb.F.getDoc(fb.F.doc(fb.db, 'pedidos', id)).catch(() => null)));
+  abrirModal(`<div class="pinfo"><h2>Meus pedidos</h2>${docs.filter(d => d?.exists()).map(d => { const p = d.data();
+    return `<div class="loja" style="margin-bottom:8px;cursor:pointer" onclick="acompanhar('${d.id}')"><div style="flex:1"><b>${p.qtd}× ${esc(p.produto_titulo)}</b>
+    <span class="mut small">${brl(p.total)} · ${STATUS[p.status]}</span></div><span>&rsaquo;</span></div>`; }).join('')}</div>`);
 }
 
 // ---------- chat (tawk.to) ----------
-let ultimoPedido = '';
 function carregaChat(id) {
   window.Tawk_API = window.Tawk_API || {}; window.Tawk_LoadStart = new Date();
   const s = document.createElement('script'); s.async = true; s.src = 'https://embed.tawk.to/' + id; s.charset = 'UTF-8';
@@ -288,23 +324,43 @@ function carregaChat(id) {
 }
 function chatPedido() {
   navigator.clipboard.writeText(ultimoPedido).catch(() => {});
-  if (window.Tawk_API && Tawk_API.maximize) Tawk_API.maximize();
+  if (window.Tawk_API?.maximize) Tawk_API.maximize();
   alert('Os dados do pedido foram copiados. No chat, cole a mensagem e anexe o comprovante (clipe).');
 }
 
+Object.assign(window, { abrir, fechar, tot, gerar, renderGrid, sl, chatPedido, acompanhar, enviarComp, cancelarPedido });
+
 // ---------- init ----------
-fetch('produtos.json', {cache: 'no-store'}).then(r => r.json()).then(d => {
-  D = d; const c = d.config;
-  document.title = c.nome_site; document.getElementById('logo').textContent = c.nome_site;
-  document.getElementById('demo').hidden = !c.demonstracao;
-  document.getElementById('rodape').innerHTML = `<b>${esc(c.nome_site)}</b> — comércio local de ${esc(c.cidade)}. Venda de bebidas alcoólicas proibida para menores de 18 anos.`;
-  renderSlides(); sl.init(); renderGrid();
+function aplicaConfig() {
+  const c = D.config;
+  document.title = c.nome_site; $('#logo').textContent = c.nome_site; $('#demo').hidden = !c.demonstracao;
+  $('#rodape').innerHTML = `<b>${esc(c.nome_site)}</b> — comércio local de ${esc(c.cidade)}. Venda de bebidas alcoólicas proibida para menores de 18 anos.
+    <br><a href="painel.html">Área da loja</a>`;
   if (c.tawk) carregaChat(c.tawk);
-  setInterval(atualizaStatus, 60000);
-  document.getElementById('lojas').innerHTML = Object.values(d.lojas).map(l => `<div class="loja"><img src="${esc(l.logo)}" alt=""><div><b>${esc(l.nome)}</b>
-    <span class="mut small">${esc(l.cidade)} · ${d.produtos.filter(p => p.loja === l.usuario).length} produto(s)</span></div></div>`).join('');
-  const m = location.hash.match(/^#p(\d+)$/); if (m) abrir(+m[1]);
-});
+}
+let prodRaw = [];
+function renderTudo() { if (fb) D.produtos = prodRaw.filter(p => D.lojas[p.loja]); renderSlides(); renderGrid(); renderLojas(); }
+
+const json = await fetch('produtos.json', { cache: 'no-store' }).then(r => r.json());
+D.config = json.config;
+fb = await initFirebase().catch(e => { console.error(e); return null; });
+aplicaConfig();
+if (!fb) {
+  D.lojas = Object.fromEntries(Object.entries(json.lojas).map(([k, l]) => [k, { ...l, logo: l.logo }]));
+  D.produtos = json.produtos.map(p => ({ ...p, id: String(p.id), preco: Math.round(p.preco * 100), entrega: Math.round(p.entrega * 100) }));
+  renderTudo();
+  const m = location.hash.match(/^#p(\w+)$/); if (m) abrir(m[1]);
+} else {
+  $('#meusPed').hidden = !JSON.parse(localStorage.getItem('meusPedidos') || '[]').length;
+  $('#meusPed').onclick = meusPedidos;
+  let carregou = 0;
+  const pronto = () => { if (++carregou >= 2) { renderTudo(); const m = location.hash.match(/^#pedido-(\w+)$/); if (m && carregou === 2) acompanhar(m[1]); } };
+  fb.F.onSnapshot(fb.F.query(fb.F.collection(fb.db, 'lojas'), fb.F.where('status', '==', 'aprovado')), s => {
+    D.lojas = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); carregou < 2 ? pronto() : renderTudo(); });
+  fb.F.onSnapshot(fb.F.query(fb.F.collection(fb.db, 'produtos'), fb.F.where('ativo', '==', true)), s => {
+    prodRaw = s.docs.map(d => ({ id: d.id, ...d.data(), loja: d.data().loja_id })); carregou < 2 ? pronto() : renderTudo(); });
+}
+setInterval(atualizaStatus, 60000);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
 </script>
 </body>

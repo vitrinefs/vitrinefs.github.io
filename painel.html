@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel da loja</title><meta name="robots" content="noindex"><link rel="stylesheet" href="painel.css"></head>
+<body>
+<header><div class="hw"><a class="logo" href="./">Vitrine</a><span class="mut small" style="color:#bdb6ad">painel da loja</span><span class="sp"></span>
+<span id="quem" class="small" style="color:#bdb6ad"></span><a href="#" class="l" id="sair" hidden>Sair</a></div></header>
+<main id="app"><div class="box mut">Carregando…</div></main>
+
+<script type="module">
+import { initFirebase, brl, esc, reais2cent, comprimir, STATUS } from './fb.js';
+const $ = s => document.querySelector(s);
+let ctx = null; document.addEventListener('click', () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); }, { once: true });
+function bip() { if (!ctx) return; [0, .25, .5].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(.25, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .2); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .2); }); }
+const app = $('#app');
+const fb = await initFirebase();
+if (!fb) { app.innerHTML = '<div class="box aviso">Firebase ainda não configurado (arquivo firebase-config.js).</div>'; throw 0; }
+const { auth, db, A, F } = fb;
+let loja = null, aba = 'pedidos', pedidos = [], produtos = [], unsub = [], vistos = new Set(), primeiraCarga = true;
+
+$('#sair').onclick = e => { e.preventDefault(); A.signOut(auth); };
+
+A.onAuthStateChanged(auth, async u => {
+  unsub.forEach(f => f()); unsub = [];
+  if (!u || u.isAnonymous) { $('#quem').textContent = ''; $('#sair').hidden = true; return telaLogin(); }
+  $('#quem').textContent = u.email; $('#sair').hidden = false;
+  unsub.push(F.onSnapshot(F.doc(db, 'lojas', u.uid), s => {
+    loja = s.exists() ? { id: s.id, ...s.data() } : null;
+    if (!loja) return telaCadastroLoja(u);
+    if (loja.status !== 'aprovado') return telaPendente();
+    if (!unsub.ouvindo) { unsub.ouvindo = true; ouvir(u.uid); }
+    render();
+  }));
+});
+
+function telaLogin(erro = '') {
+  app.innerHTML = `<div class="box" style="max-width:420px;margin:30px auto"><h2>Entrar na loja</h2>${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
+  <label>E-mail</label><input id="em" type="email"><label>Senha</label><input id="se" type="password">
+  <div class="row" style="margin-top:14px"><button id="ent">Entrar</button><button class="sec" id="cri">Criar conta de loja</button></div>
+  <p class="small mut" style="margin-top:12px"><a href="#" id="esq">Esqueci a senha</a></p></div>`;
+  const em = $('#em'), se = $('#se');
+  $('#ent').onclick = () => A.signInWithEmailAndPassword(auth, em.value.trim(), se.value).catch(e => telaLogin(traduz(e)));
+  $('#cri').onclick = () => { if (se.value.length < 8) return telaLogin('Senha precisa de 8 caracteres.');
+    A.createUserWithEmailAndPassword(auth, em.value.trim(), se.value).catch(e => telaLogin(traduz(e))); };
+  $('#esq').onclick = e => { e.preventDefault(); A.sendPasswordResetEmail(auth, em.value.trim()).then(() => alert('Enviamos o link para o seu e-mail.')).catch(e => telaLogin(traduz(e))); };
+}
+const traduz = e => ({ 'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/email-already-in-use': 'E-mail já cadastrado. Clique em Entrar.',
+  'auth/invalid-email': 'E-mail inválido.', 'auth/weak-password': 'Senha fraca.', 'auth/missing-email': 'Digite o e-mail.' }[e.code] || e.message);
+
+function telaCadastroLoja(u) {
+  app.innerHTML = `<div class="box" style="max-width:560px;margin:20px auto"><h2>Cadastrar minha loja</h2>
+  <label>Nome da loja</label><input id="n"><label>Cidade</label><input id="c" value="Fátima do Sul">
+  <label>Sobre a loja</label><textarea id="b" rows="2"></textarea><label>Logo</label><input id="lg" type="file" accept="image/*">
+  <label>Chave PIX (recebimento)</label><input id="px"><label>Nome completo do responsável (só a administração vê)</label><input id="rp">
+  <label>Telefone do responsável (só a administração vê)</label><input id="tl">
+  <label style="display:flex;gap:8px;color:var(--txt)"><input type="checkbox" id="t1" style="width:auto"> Tenho 18 anos ou mais, vendo produtos reais exatamente como anunciados e tenho alvará para o que vendo.</label>
+  <button id="ok" style="margin-top:12px">Enviar para aprovação</button><p id="msg"></p></div>`;
+  $('#ok').onclick = async () => {
+    if (!$('#n').value.trim() || !$('#px').value.trim() || !$('#rp').value.trim() || !$('#t1').checked) return $('#msg').innerHTML = '<span class="erro">Preencha tudo e aceite o termo.</span>';
+    $('#ok').disabled = true;
+    const logo = $('#lg').files[0] ? await comprimir($('#lg').files[0], 400) : '';
+    await F.setDoc(F.doc(db, 'lojas', u.uid), { nome: $('#n').value.trim().slice(0, 60), cidade: $('#c').value.trim().slice(0, 40), bio: $('#b').value.trim().slice(0, 400),
+      logo, chave_pix: $('#px').value.trim(), responsavel: $('#rp').value.trim(), telefone: $('#tl').value.trim(), status: 'pendente',
+      aberta: false, entregador_online: false, tempo_min: 30, criado: F.serverTimestamp() }).catch(e => { $('#msg').innerHTML = `<span class="erro">${esc(e.message)}</span>`; $('#ok').disabled = false; });
+  };
+}
+function telaPendente() {
+  app.innerHTML = `<div class="box" style="max-width:560px;margin:20px auto"><h2>${esc(loja.nome)}</h2>
+  <p>Status: <span class="st ${loja.status}">${{ pendente: 'Aguardando aprovação', reprovado: 'Reprovada', suspenso: 'Suspensa' }[loja.status] || loja.status}</span></p>
+  ${loja.motivo ? `<p class="mut">${esc(loja.motivo)}</p>` : ''}<p class="mut small">Assim que a administração aprovar, seu painel libera aqui automaticamente.</p></div>`;
+}
+
+function ouvir(uid) {
+  unsub.push(F.onSnapshot(F.query(F.collection(db, 'pedidos'), F.where('loja_id', '==', uid)), s => {
+    pedidos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.criado?.seconds || 9e9) - (a.criado?.seconds || 9e9));
+    const novos = pedidos.filter(p => p.status === 'novo' && !vistos.has(p.id));
+    if (novos.length && !primeiraCarga) { bip(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      document.title = `(${novos.length}) Novo pedido!`; }
+    novos.forEach(p => vistos.add(p.id)); primeiraCarga = false;
+    render();
+  }, e => app.insertAdjacentHTML('afterbegin', `<p class="erro">${esc(e.message)}</p>`)));
+  unsub.push(F.onSnapshot(F.query(F.collection(db, 'produtos'), F.where('loja_id', '==', uid)), s => {
+    produtos = s.docs.map(d => ({ id: d.id, ...d.data() })); if (aba === 'produtos') render();
+  }));
+}
+
+const sw = (id, on, titulo, sub) => `<div class="sw ${on ? 'on' : ''}" data-sw="${id}"><div><b>${titulo}</b><span class="small mut">${sub}</span></div><span class="t"></span></div>`;
+
+function render() {
+  if (!loja || loja.status !== 'aprovado') return;
+  const ativos = pedidos.filter(p => ['novo', 'aceito', 'comprovante', 'pago', 'saiu'].includes(p.status));
+  const hoje = new Date().toDateString();
+  const pagosHoje = pedidos.filter(p => ['pago', 'saiu', 'entregue'].includes(p.status) && p.criado?.toDate?.().toDateString() === hoje);
+  document.title = pedidos.some(p => p.status === 'novo') ? `(${pedidos.filter(p => p.status === 'novo').length}) Novo pedido!` : 'Painel da loja';
+  app.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(loja.nome)}</h2><a class="btn sec" href="./" target="_blank">Ver loja ↗</a></div>
+  <div class="sws" style="margin-top:12px">${sw('aberta', loja.aberta, loja.aberta ? 'Loja aberta' : 'Loja fechada', loja.aberta ? 'Recebendo pedidos' : 'Clientes veem "fechada"')}
+  ${sw('entregador_online', loja.entregador_online, loja.entregador_online ? 'Entregador online' : 'Entregador offline', 'Aparece em cada produto da sua loja')}</div>
+  <div class="kpis"><div class="kpi"><span>Novos</span><b>${pedidos.filter(p => p.status === 'novo').length}</b></div><div class="kpi"><span>Em andamento</span><b>${ativos.length}</b></div>
+  <div class="kpi"><span>Vendas hoje</span><b>${pagosHoje.length}</b></div><div class="kpi"><span>Faturado hoje</span><b>${brl(pagosHoje.reduce((a, p) => a + p.total, 0))}</b></div></div>
+  <div class="tabs">${[['pedidos', `Pedidos (${ativos.length})`], ['historico', 'Histórico'], ['produtos', `Produtos (${produtos.length})`], ['loja', 'Dados da loja']]
+    .map(([k, v]) => `<button data-aba="${k}" class="${aba === k ? 'on' : ''}">${v}</button>`).join('')}</div><div id="conteudo"></div>`;
+  app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
+  app.querySelectorAll('[data-sw]').forEach(el => el.onclick = () => F.updateDoc(F.doc(db, 'lojas', loja.id), { [el.dataset.sw]: !loja[el.dataset.sw] }));
+  const c = $('#conteudo');
+  if (aba === 'pedidos') c.innerHTML = ativos.length ? ativos.map(cardPedido).join('') : '<div class="box mut">Nenhum pedido em andamento. Deixe esta tela aberta (e clique uma vez nela): pedido novo toca um aviso.</div>';
+  if (aba === 'historico') c.innerHTML = `<div class="box"><table><tr><th>Quando</th><th>Pedido</th><th>Cliente</th><th>Total</th><th>Status</th></tr>
+    ${pedidos.filter(p => !ativos.includes(p)).map(p => `<tr><td class="small">${p.criado?.toDate?.().toLocaleString('pt-BR') || ''}</td><td>${p.qtd}× ${esc(p.produto_titulo)}</td>
+    <td>${esc(p.nome)}</td><td>${brl(p.total)}</td><td><span class="st ${p.status}">${STATUS[p.status]}</span></td></tr>`).join('') || '<tr><td class="mut">Nada ainda.</td></tr>'}</table></div>`;
+  if (aba === 'produtos') renderProdutos(c);
+  if (aba === 'loja') renderLoja(c);
+  c.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acao(b.dataset.id, b.dataset.acao));
+  c.querySelectorAll('.comp').forEach(im => im.onclick = () => window.open().document.write(`<img src="${im.src}" style="max-width:100%">`));
+}
+
+function cardPedido(p) {
+  const btn = (a, t, cls = '') => `<button class="sm ${cls}" data-id="${p.id}" data-acao="${a}">${t}</button>`;
+  const acoes = {
+    novo: btn('aceito', 'Aceitar pedido', 'ok') + btn('recusado', 'Recusar', 'sec'),
+    aceito: '<span class="small mut">Esperando o cliente pagar…</span>' + btn('pago', 'Recebi o PIX', 'ok') + btn('recusado', 'Cancelar', 'sec'),
+    comprovante: btn('pago', 'Conferi, recebi o PIX', 'ok') + btn('recusado', 'PIX não caiu', 'sec'),
+    pago: btn('saiu', 'Saiu pra entrega', 'dark'), saiu: btn('entregue', 'Entregue', 'ok')
+  }[p.status] || '';
+  return `<div class="ped ${p.status === 'novo' ? 'novo' : ''}"><div class="row" style="justify-content:space-between"><h3>${p.qtd}× ${esc(p.produto_titulo)}</h3>
+  <span class="st ${p.status}">${STATUS[p.status]}</span></div>
+  <p class="small" style="margin:6px 0"><b>${brl(p.total)}</b> (entrega ${brl(p.entrega)}) · ${p.criado?.toDate?.().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || ''}<br>
+  ${esc(p.nome)} · ${esc(p.telefone)}<br>${esc(p.endereco)}${p.maior18 ? '<br><b>18+ · conferir documento com foto na entrega</b>' : ''}</p>
+  ${p.comprovante ? `<img class="comp" src="${p.comprovante}" alt="comprovante">` : ''}<div class="acoes">${acoes}</div></div>`;
+}
+
+async function acao(id, novo) {
+  const dados = { status: novo, atualizado: F.serverTimestamp() };
+  if (novo === 'recusado') { const m = prompt('Motivo (o cliente vai ver):', 'Sem estoque no momento'); if (m === null) return; dados.motivo = m.slice(0, 140); }
+  if (novo === 'saiu') { const e = prompt('Nome do entregador (opcional):', ''); if (e === null) return; dados.entregador = e.slice(0, 40); }
+  await F.updateDoc(F.doc(db, 'pedidos', id), dados).catch(e => alert(e.message));
+}
+
+function renderProdutos(c) {
+  c.innerHTML = `<div class="box"><h3>Novo produto</h3>${formProduto()}</div><div class="prods">${produtos.map(p => `<div class="pc">${p.foto ? `<img src="${p.foto}">` : ''}
+  <div class="b"><b>${esc(p.titulo)}</b><div>${brl(p.preco)} <span class="small mut">+ entrega ${brl(p.entrega)}</span></div>
+  <div class="row small" style="margin-top:8px"><button class="sm sec" data-ed="${p.id}">Editar</button><button class="sm sec" data-at="${p.id}">${p.ativo ? 'Ocultar' : 'Mostrar'}</button>
+  <button class="sm sec" data-del="${p.id}">Apagar</button></div></div></div>`).join('')}</div>`;
+  ligaForm(c.querySelector('form'));
+  c.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const p = produtos.find(x => x.id === b.dataset.at); F.updateDoc(F.doc(db, 'produtos', p.id), { ativo: !p.ativo }); });
+  c.querySelectorAll('[data-del]').forEach(b => b.onclick = () => confirm('Apagar produto?') && F.deleteDoc(F.doc(db, 'produtos', b.dataset.del)));
+  c.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const p = produtos.find(x => x.id === b.dataset.ed);
+    const box = b.closest('.pc'); box.innerHTML = `<div class="b">${formProduto(p)}</div>`; ligaForm(box.querySelector('form'), p); });
+}
+const formProduto = (p = {}) => `<form><label>Título</label><input name="titulo" value="${esc(p.titulo || '')}" required maxlength="80">
+  <label>Descrição (o que vem no kit)</label><textarea name="descricao" rows="3">${esc(p.descricao || '')}</textarea>
+  <div class="row"><div style="flex:1"><label>Preço</label><input name="preco" value="${p.preco ? (p.preco / 100).toFixed(2).replace('.', ',') : ''}" required></div>
+  <div style="flex:1"><label>Taxa de entrega</label><input name="entrega" value="${p.entrega !== undefined ? (p.entrega / 100).toFixed(2).replace('.', ',') : '8,00'}" required></div></div>
+  <label>Categoria</label><select name="categoria">${['bebidas', 'mercearia', 'conveniencia', 'presentes', 'outros'].map(k => `<option ${p.categoria === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+  <label>Foto</label><input name="foto" type="file" accept="image/*">
+  <button style="margin-top:10px">${p.id ? 'Salvar' : 'Publicar produto'}</button> <span class="small" data-msg></span></form>`;
+function ligaForm(f, p) {
+  f.onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const msg = f.querySelector('[data-msg]');
+    const preco = reais2cent(d.preco), entrega = reais2cent(d.entrega);
+    if (!preco || entrega === null) return msg.textContent = 'Confira preço e entrega (ex: 49,90).';
+    const doc = { titulo: d.titulo.trim().slice(0, 80), descricao: d.descricao.trim().slice(0, 1500), preco, entrega, categoria: d.categoria,
+      maior18: d.categoria === 'bebidas', loja_id: loja.id, loja_nome: loja.nome, atualizado: F.serverTimestamp() };
+    if (f.foto.files[0]) doc.foto = await comprimir(f.foto.files[0], 900);
+    msg.textContent = 'Salvando…';
+    try { p ? await F.updateDoc(F.doc(db, 'produtos', p.id), doc) : await F.addDoc(F.collection(db, 'produtos'), { ...doc, ativo: true, criado: F.serverTimestamp() });
+      msg.textContent = 'Salvo!'; if (!p) f.reset(); } catch (er) { msg.textContent = er.message; }
+  };
+}
+function renderLoja(c) {
+  c.innerHTML = `<div class="box" style="max-width:560px"><label>Nome da loja</label><input id="n" value="${esc(loja.nome)}">
+  <label>Sobre</label><textarea id="b" rows="2">${esc(loja.bio || '')}</textarea><label>Chave PIX</label><input id="px" value="${esc(loja.chave_pix)}">
+  <label>Tempo médio de entrega (min)</label><input id="tm" type="number" min="5" max="180" value="${loja.tempo_min || 30}">
+  <label>Trocar logo</label><input id="lg" type="file" accept="image/*"><button id="sv" style="margin-top:12px">Salvar</button> <span id="m" class="small"></span></div>`;
+  $('#sv').onclick = async () => {
+    const d = { nome: $('#n').value.trim().slice(0, 60), bio: $('#b').value.trim().slice(0, 400), chave_pix: $('#px').value.trim(), tempo_min: Math.max(5, Math.min(180, +$('#tm').value || 30)) };
+    if ($('#lg').files[0]) d.logo = await comprimir($('#lg').files[0], 400);
+    await F.updateDoc(F.doc(db, 'lojas', loja.id), d).then(() => $('#m').textContent = 'Salvo!').catch(e => $('#m').textContent = e.message);
+  };
+}
+</script>
+</body></html>
